@@ -97,20 +97,20 @@ class ResearchParseTest(unittest.TestCase):
 class WebhookParseTest(unittest.TestCase):
     def test_cloud_payload(self):
         payload = {"entry": [{"changes": [{"value": {"messages": [
-            {"from": "919641120243", "type": "text",
+            {"from": "911234567890", "type": "text",
              "text": {"body": "status"}},
-            {"from": "919641120243", "type": "image"}]}}]}]}
+            {"from": "911234567890", "type": "image"}]}}]}]}
         msgs = parse_cloud_payload(payload)
-        self.assertEqual(msgs, [("919641120243", "status"),
-                                ("919641120243", "[image message]")])
+        self.assertEqual(msgs, [("911234567890", "status"),
+                                ("911234567890", "[image message]")])
 
     def test_waha_payload_ignores_own(self):
         payload = {"event": "message", "payload": {
-            "from": "919641120243@c.us", "body": "hello", "fromMe": False}}
+            "from": "911234567890@c.us", "body": "hello", "fromMe": False}}
         self.assertEqual(parse_waha_payload(payload),
-                         [("919641120243", "hello")])
+                         [("911234567890", "hello")])
         own = {"event": "message", "payload": {
-            "from": "919641120243@c.us", "body": "me", "fromMe": True}}
+            "from": "911234567890@c.us", "body": "me", "fromMe": True}}
         self.assertEqual(parse_waha_payload(own), [])
         other = {"event": "session.status", "payload": {}}
         self.assertEqual(parse_waha_payload(other), [])
@@ -127,7 +127,7 @@ class BrainTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = self.tmp.name
         with open(os.path.join(self.home, "config.json"), "w") as f:
-            f.write('{"owner_numbers": ["+919641120243"]}')
+            f.write('{"owner_numbers": ["+911234567890"]}')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -159,8 +159,8 @@ class BrainTest(unittest.TestCase):
     def test_owner_allowlist(self):
         from envoyclaw.config import load_config
         cfg = load_config(self.home)
-        self.assertTrue(is_owner(cfg, "919641120243"))
-        self.assertTrue(is_owner(cfg, "+919641120243"))
+        self.assertTrue(is_owner(cfg, "911234567890"))
+        self.assertTrue(is_owner(cfg, "+911234567890"))
         self.assertFalse(is_owner(cfg, "+10000000000"))
 
 

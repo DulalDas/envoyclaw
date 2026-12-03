@@ -1,5 +1,7 @@
 # EnvoyClaw
 
+[![ci](https://github.com/DulalDas/envoyclaw/actions/workflows/ci.yml/badge.svg)](https://github.com/DulalDas/envoyclaw/actions/workflows/ci.yml)
+
 A lean, self-hosted agentic AI assistant. One **Envoy** master agent
 takes your requests from WhatsApp, divides the work among worker
 agents, and **makes every worker prove its results before you ever
