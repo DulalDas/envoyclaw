@@ -1,0 +1,144 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from envoyclaw.assistant import editor
+from envoyclaw.assistant.brain import Brain
+
+OLD = "<html><head><title>Old</title></head>\n<body>hello</body></html>\n"
+NEW = "<html><head><title>New title</title></head>\n<body>hello</body></html>\n"
+
+
+class Chain:
+    def __init__(self, reply):
+        self.reply = reply
+
+    def chat(self, messages, max_tokens=0):
+        return self.reply
+
+
+def setup(reply=NEW, url_ok=True):
+    home, root = tempfile.mkdtemp(), tempfile.mkdtemp()
+    with open(os.path.join(root, "index.html"), "w") as f:
+        f.write(OLD)
+    cfg = {"sites": {"demo": {"backend": "local", "root": root,
+                              "url": "https://demo.invalid"}}}
+    ed = editor.Editor(home, cfg, chain=Chain(reply),
+                       url_check=lambda u: url_ok)
+    return ed, root
+
+
+def read(root):
+    with open(os.path.join(root, "index.html")) as f:
+        return f.read()
+
+
+class EditorTest(unittest.TestCase):
+    def test_preview_changes_nothing(self):
+        ed, root = setup()
+        out = ed.propose("demo index.html :: new title")
+        self.assertIn("PREVIEW only", out)
+        self.assertIn("+<html><head><title>New title", out)
+        self.assertEqual(read(root), OLD)
+
+    def test_apply_verify_rollback(self):
+        ed, root = setup()
+        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        self.assertIn("Applied", ed.apply(eid))
+        self.assertEqual(read(root), NEW)
+        self.assertTrue(os.path.exists(os.path.join(
+            ed.home, "edit-backups", eid + ".orig")))
+        with self.assertRaises(editor.EditError):
+            ed.apply(eid)  # not pending any more
+        self.assertIn("Rolled back", ed.rollback(eid))
+        self.assertEqual(read(root), OLD)
+
+    def test_auto_restore_when_site_down(self):
+        ed, root = setup(url_ok=False)
+        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        out = ed.apply(eid)
+        self.assertIn("failed", out)
+        self.assertIn("original restored", out)
+        self.assertEqual(read(root), OLD)
+
+    def test_stale_preview_refused(self):
+        ed, root = setup()
+        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        with open(os.path.join(root, "index.html"), "w") as f:
+            f.write("changed elsewhere")
+        with self.assertRaises(editor.EditError):
+            ed.apply(eid)
+        self.assertEqual(read(root), "changed elsewhere")
+
+    def test_rollback_refuses_over_newer_work(self):
+        ed, root = setup()
+        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        ed.apply(eid)
+        with open(os.path.join(root, "index.html"), "w") as f:
+            f.write("newer")
+        with self.assertRaises(editor.EditError):
+            ed.rollback(eid)
+
+    def test_path_and_size_guards(self):
+        ed, root = setup()
+        for bad in ("../x.html", "/etc/passwd", ".htaccess", "a/.htaccess",
+                    "img.png", "..", "wp-config.php/../../x.html"):
+            with self.assertRaises(editor.EditError):
+                ed.propose("demo %s :: x" % bad)
+        with self.assertRaises(editor.EditError):
+            ed.propose("nosuch index.html :: x")
+        ed2, _ = setup(reply="x")  # less than half the size
+        with self.assertRaises(editor.EditError):
+            ed2.propose("demo index.html :: shrink")
+
+    def test_symlink_escape_refused(self):
+        ed, root = setup()
+        outside = tempfile.mkdtemp()
+        open(os.path.join(outside, "s.html"), "w").write("secret")
+        os.symlink(outside, os.path.join(root, "link"))
+        with self.assertRaises(editor.EditError):
+            ed.propose("demo link/s.html :: x")
+
+    def test_code_fence_stripped(self):
+        ed, root = setup(reply="```html\n" + NEW.rstrip("\n") + "\n```")
+        self.assertIn("title>New title", ed.propose("demo index.html :: t"))
+
+    def test_cpanel_backend_uses_token_env_only(self):
+        with self.assertRaises(editor.EditError):
+            editor.backend_for({"backend": "cpanel", "host": "h",
+                                "user": "u", "docroot": "/home/u/x",
+                                "token_env": "NOPE"}, env={})
+        calls = []
+
+        def http(url, data=None):
+            calls.append((url, data))
+            return {"status": 1, "data": {"content": "c"}}
+        be = editor.CpanelBackend("h", "u", "T", "/home/u/x/", http=http)
+        self.assertEqual(be.read("a/b.html"), "c")
+        self.assertIn("dir=%2Fhome%2Fu%2Fx%2Fa", calls[0][0])
+        self.assertNotIn("T", calls[0][0])
+
+
+class BrainGuardTest(unittest.TestCase):
+    def test_apply_needs_stored_preview(self):
+        ed, root = setup()
+        b = Brain(ed.home)
+        b._editor = ed
+        self.assertIn("only runs on a change id", b.handle("o", "apply deadbeef"))
+        self.assertIn("only runs on a change id", b.handle("o", "apply"))
+        self.assertEqual(read(root), OLD)
+        eid = b.handle("o", "edit demo index.html :: t").split(
+            "Change id ")[1][:8]
+        self.assertEqual(read(root), OLD)
+        self.assertIn("Applied", b.handle("o", "apply " + eid))
+        self.assertEqual(read(root), NEW)
+        self.assertIn("Rolled back", b.handle("o", "rollback " + eid))
+        self.assertIn(eid, b.handle("o", "edits"))
+        self.assertIn("could not run", b.handle("o", "edit nosuch a.html :: x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

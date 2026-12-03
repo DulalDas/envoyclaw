@@ -14,8 +14,8 @@ Rules for every batch:
 
 | Batch | Sub-agents | Status |
 |---|---|---|
-| 1 | seo, audit, competitors, gsc (read-only) | this release (v0.3.0) |
-| 2 | site editor: fetch a file over SFTP/cPanel API, propose a diff, apply only after OK, keep a backup, one-command rollback | planned |
+| 1 | seo, audit, competitors, gsc (read-only) | v0.3.0, live |
+| 2 | site editor: edit (preview diff), apply <id> (your OK, backup, verify, auto-restore), rollback <id>; cPanel Fileman backend | this release (v0.4.0), needs a site configured |
 | 3 | browser: headless Chromium driven by a worker, login through env secrets, screenshots back to chat; heavy on a 4 GB box, so one page at a time | planned |
 | 4 | image understanding (Gemini vision), voice notes (transcribe + reply), GitHub control (issues, PRs, read; writes need OK) | planned |
 | later | boss plans multi-step jobs by chaining sub-agents, with the ledger proving each step | planned |

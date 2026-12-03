@@ -110,6 +110,12 @@ execute them, proofs get re-run, and `status` shows the truth.
 `gsc sites|queries|pages|opportunities <site>`. See
 docs/search-console-setup.md and docs/roadmap.md.
 
+## Site editor (preview, then your OK)
+
+`edit <site> <path> :: <change>` shows a diff and an id; `apply <id>`
+makes it live with a backup and auto-restore; `rollback <id>` undoes it.
+See docs/site-editor.md.
+
 ## How it fits together
 
 ```

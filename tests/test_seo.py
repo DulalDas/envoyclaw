@@ -130,7 +130,7 @@ class GscTest(unittest.TestCase):
         from envoyclaw.assistant.capabilities import Capability
         b.registry.register(Capability("edit", "x", lambda a: "ran",
                                        writes=True))
-        self.assertIn("needs a preview", b.handle("o", "edit site"))
+        self.assertIn("only runs on a change id", b.handle("o", "edit site"))
 
 
 if __name__ == "__main__":

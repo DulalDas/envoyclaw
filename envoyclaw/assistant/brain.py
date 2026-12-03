@@ -33,6 +33,7 @@ from .reminders import parse_reminder
 from .research import fetch_excerpt, research
 from .capabilities import Capability, Registry
 from . import gsc as gsc_mod
+from . import editor as editor_mod
 from . import seo as seo_mod
 
 HELP = (
@@ -61,6 +62,7 @@ class Brain:
         self.memory = Memory(home)
         self._history = {}  # sender -> recent (role, content) pairs
         self._cfg = load_config(home)
+        self._editor = None
         self.gsc = None  # tests inject a fake; default builds from env
         self.registry = Registry()
         for name, summary, fn in (
@@ -74,6 +76,22 @@ class Brain:
                         "<site> | opportunities <site> (read-only)",
                  self._gsc)):
             self.registry.register(Capability(name, summary, fn))
+        self.registry.register(Capability(
+            "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
+            "(changes nothing)", lambda a: self.editor.propose(a)))
+        self.registry.register(Capability(
+            "edits", "list site changes and their status",
+            lambda a: self.editor.list()))
+        self.registry.register(Capability(
+            "apply", "apply <id>: make a previewed change live (your OK)",
+            lambda a: self.editor.apply(a.split()[0]), writes=True,
+            guard=lambda a: bool(a.split()) and
+            self.editor.has_pending(a.split()[0])))
+        self.registry.register(Capability(
+            "rollback", "rollback <id>: undo an applied change",
+            lambda a: self.editor.rollback(a.split()[0]), writes=True,
+            guard=lambda a: bool(a.split()) and
+            self.editor.can_rollback(a.split()[0])))
 
     def handle(self, sender, text):
         """Return the reply for one inbound owner message."""
@@ -139,13 +157,13 @@ class Brain:
 
         cap, arg = self.registry.route(text)
         if cap is not None:
-            if cap.writes:
-                return ("%s changes things and needs a preview and your "
-                        "OK first; not available from a bare message."
-                        % cap.name)
+            if cap.writes and not (cap.guard and cap.guard(arg)):
+                return ("%s changes things. It only runs on a change id "
+                        "from a preview (use 'edit' first)." % cap.name)
             try:
                 return cap.handler(arg)
-            except (seo_mod.SeoError, gsc_mod.GscError) as e:
+            except (seo_mod.SeoError, gsc_mod.GscError,
+                    editor_mod.EditError) as e:
                 return "%s could not run: %s" % (cap.name, e)
 
         if low.startswith(("research ", "look up ")):
@@ -208,6 +226,20 @@ class Brain:
         if self._cfg.get("default_mode", "goal") == "chat":
             return self._chat(sender, text)
         return self._goal(text)
+
+    @property
+    def editor(self):
+        if self._editor is None:
+            self._editor = editor_mod.Editor(self.home, self._cfg,
+                                             chain=self._model())
+        return self._editor
+
+    def _model(self):
+        if self.chain is None:
+            from ..providers import ProviderChain
+            self.chain = ProviderChain.from_config(
+                self._cfg.get("providers", []))
+        return self.chain
 
     def _seo(self, kw):
         if not kw:

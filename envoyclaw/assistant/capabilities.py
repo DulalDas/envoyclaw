@@ -7,8 +7,8 @@ here instead of growing the brain.
 
 Rules the boss enforces:
 - A capability marked writes=True never runs from a bare message. It
-  must produce a preview first and wait for the owner's explicit OK
-  (batch 2, site editor, uses this).
+  runs only when its guard accepts the argument (the site editor's
+  `apply <id>` needs an id that a stored preview produced).
 - A capability that raises IOError-style errors returns a plain
   "<name> could not run: reason" reply; it never kills the daemon.
 
@@ -19,11 +19,14 @@ from collections import OrderedDict
 
 
 class Capability:
-    def __init__(self, name, summary, handler, writes=False):
+    def __init__(self, name, summary, handler, writes=False, guard=None):
         self.name = name
         self.summary = summary
         self.handler = handler  # fn(arg: str) -> str
         self.writes = writes
+        # A writes capability runs only when guard(arg) is true, e.g.
+        # the argument names a stored, previewed change. No guard: never.
+        self.guard = guard
 
 
 class Registry:
