@@ -282,8 +282,8 @@ class RealBrowserTest(unittest.TestCase):
             "success_url_contains": "/dash"}}}
         b = browser.Browser(tempfile.mkdtemp(), cfg,
                             env={"U": "dulal", "P": "s3cret"})
-        self.assertIn("JS ok", b.browse("demo /"))
         self.assertIn("Logged in", b.login("demo"))
+        self.assertIn("JS ok", b.browse("demo /"))
         self.assertIn("secret-area", b.browse("demo /dash"))
         self.assertGreater(os.path.getsize(b.shot("demo /dash")[1]), 1000)
         bad = browser.Browser(tempfile.mkdtemp(), cfg,
