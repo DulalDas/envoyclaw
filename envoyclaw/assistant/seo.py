@@ -277,7 +277,7 @@ def competitors(keyword, limit=5, fetch=None, searcher=None):
             row.update(words=page["words"], h2_count=page["h2_count"],
                        title=page["title"], has_schema=bool(page["jsonld"]))
         except SeoError as e:
-            row["error"] = str(e)[:80]
+            row["error"] = str(e)[:120]
         rows.append(row)
     return rows
 
@@ -296,7 +296,10 @@ def format_competitors(keyword, rows):
                          % (r["rank"], r["domain"], r.get("error", ""),
                             r["url"]))
     if ok:
-        avg = sum(r["words"] for r in ok) // len(ok)
-        lines.append("\nAverage length of the profiled pages: %d words "
-                     "(%d of %d loaded)." % (avg, len(ok), len(rows)))
+        ws = sorted(r["words"] for r in ok)
+        med = ws[len(ws) // 2] if len(ws) % 2 else (
+            ws[len(ws) // 2 - 1] + ws[len(ws) // 2]) // 2
+        lines.append("\nMedian length of the profiled pages: %d words "
+                     "(%d of %d loaded; word counts include page chrome, "
+                     "so treat as rough)." % (med, len(ok), len(rows)))
     return "\n".join(lines)
