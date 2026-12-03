@@ -116,6 +116,11 @@ docs/search-console-setup.md and docs/roadmap.md.
 makes it live with a backup and auto-restore; `rollback <id>` undoes it.
 See docs/site-editor.md.
 
+## Browser, image, voice, GitHub
+
+`browse`, `shot`, `login <site>`, photos, voice notes and `gh ...`.
+See docs/browser-media-github.md.
+
 ## How it fits together
 
 ```

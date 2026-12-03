@@ -13,6 +13,7 @@ is politely ignored.
 Standard library only.
 """
 
+import os
 import threading
 import time
 
@@ -74,11 +75,37 @@ class Daemon:
             reply = "Something went wrong handling that: %s" % e
         self.tg_send(chat_id, reply)
 
+    def on_telegram_media(self, user_id, chat_id, kind, file_id, caption,
+                          mime, size):
+        if not telegram.is_owner(self.config, user_id) or self.tg is None:
+            return
+        self.tg.typing(chat_id)
+        try:
+            if size and size > telegram.MAX_MEDIA:
+                reply = "That file is too big (limit 8 MB)."
+            else:
+                data = self.tg.download(file_id)
+                reply = self.brain.handle_media(
+                    "tg:%s" % user_id, kind, data, mime, caption)
+        except Exception as e:
+            reply = "Could not handle that %s: %s" % (kind, e)
+        self.tg_send(chat_id, reply)
+
     def tg_send(self, chat_id, text):
         if self.tg is None:
             print("[telegram off] reply to %s: %s" % (chat_id, text))
             return
         try:
+            photo = getattr(text, "photo", None)
+            if photo:
+                try:
+                    self.tg.send_photo(chat_id, photo, str(text))
+                finally:
+                    try:
+                        os.remove(photo)
+                    except OSError:
+                        pass
+                return
             self.tg.send(chat_id, text)
         except telegram.TelegramError as e:
             print("[telegram send failed: %s]" % e)
@@ -126,6 +153,7 @@ class Daemon:
             threading.Thread(
                 target=telegram.poll_forever,
                 args=(self.tg, self.on_telegram),
+                kwargs={"media_handler": self.on_telegram_media},
                 daemon=True).start()
             print("envoyd: telegram polling (owners: %d)"
                   % len(self.config.get("owner_telegram_ids", [])))

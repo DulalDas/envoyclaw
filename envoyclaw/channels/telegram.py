@@ -68,6 +68,39 @@ def parse_update(update):
     return (user["id"], chat["id"], text, update.get("update_id"))
 
 
+MAX_MEDIA = 8 * 1024 * 1024
+
+
+def parse_media(update):
+    """Return (user_id, chat_id, kind, file_id, caption, mime, size) for
+    a private photo / voice / audio / image-document message, else None.
+    kind is "photo", "voice" or "image"."""
+    msg = update.get("message")
+    if not msg:
+        return None
+    chat = msg.get("chat") or {}
+    user = msg.get("from") or {}
+    if chat.get("type") != "private" or user.get("is_bot") \
+            or "id" not in user or "id" not in chat:
+        return None
+    caption = msg.get("caption") or ""
+    if msg.get("photo"):
+        best = max(msg["photo"], key=lambda p: p.get("file_size", 0)
+                   or p.get("width", 0))
+        return (user["id"], chat["id"], "photo", best["file_id"], caption,
+                "image/jpeg", best.get("file_size", 0))
+    for key in ("voice", "audio"):
+        m = msg.get(key)
+        if m:
+            return (user["id"], chat["id"], "voice", m["file_id"], caption,
+                    m.get("mime_type", "audio/ogg"), m.get("file_size", 0))
+    doc = msg.get("document")
+    if doc and str(doc.get("mime_type", "")).startswith("image/"):
+        return (user["id"], chat["id"], "image", doc["file_id"], caption,
+                doc["mime_type"], doc.get("file_size", 0))
+    return None
+
+
 def is_owner(cfg, user_id):
     owners = cfg.get("owner_telegram_ids", [])
     return any(str(user_id) == str(o) for o in owners)
@@ -108,6 +141,45 @@ class TelegramClient:
             self.call("sendMessage", {"chat_id": chat_id, "text": chunk,
                                       "disable_web_page_preview": True})
 
+    def download(self, file_id):
+        """Fetch a file by id. Never echoes the URL (it has the token)."""
+        info = self.call("getFile", {"file_id": file_id})
+        if info.get("file_size", 0) > MAX_MEDIA:
+            raise TelegramError("file too large (limit %d MB)"
+                                % (MAX_MEDIA // 1048576))
+        url = "https://api.telegram.org/file/bot%s/%s" % (
+            self.token, info["file_path"])
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read(MAX_MEDIA + 1)[:MAX_MEDIA]
+        except (urllib.error.URLError, OSError) as e:
+            raise TelegramError("download failed: %s" % type(e).__name__)
+
+    def send_photo(self, chat_id, path, caption=""):
+        boundary = "----ec" + os.urandom(8).hex()
+        with open(path, "rb") as f:
+            data = f.read()
+        parts = []
+        for k, v in (("chat_id", str(chat_id)), ("caption", caption[:900])):
+            parts.append(("--%s\r\nContent-Disposition: form-data; "
+                          "name=\"%s\"\r\n\r\n%s\r\n"
+                          % (boundary, k, v)).encode("utf-8"))
+        parts.append(("--%s\r\nContent-Disposition: form-data; name="
+                      "\"photo\"; filename=\"shot.png\"\r\nContent-Type: "
+                      "image/png\r\n\r\n" % boundary).encode())
+        parts.append(data)
+        parts.append(("\r\n--%s--\r\n" % boundary).encode())
+        req = urllib.request.Request(
+            API % (self.token, "sendPhoto"), data=b"".join(parts),
+            headers={"Content-Type":
+                     "multipart/form-data; boundary=" + boundary})
+        try:
+            urllib.request.urlopen(req, timeout=60).read()
+        except urllib.error.HTTPError as e:
+            raise TelegramError("sendPhoto: HTTP %s" % e.code)
+        except (urllib.error.URLError, OSError) as e:
+            raise TelegramError("sendPhoto: %s" % type(e).__name__)
+
     def typing(self, chat_id):
         try:
             self.call("sendChatAction", {"chat_id": chat_id,
@@ -116,7 +188,8 @@ class TelegramClient:
             pass
 
 
-def poll_forever(client, handler, stop=None, sleep=time.sleep):
+def poll_forever(client, handler, stop=None, sleep=time.sleep,
+                 media_handler=None):
     """Long-poll and call handler(user_id, chat_id, text) per message.
     Errors back off and retry; one bad message never stops the loop.
     A 409 means another poller holds this token, so wait longer."""
@@ -135,6 +208,13 @@ def poll_forever(client, handler, stop=None, sleep=time.sleep):
             offset = upd["update_id"] + 1
             parsed = parse_update(upd)
             if parsed is None:
+                media = parse_media(upd) if media_handler else None
+                if media is not None:
+                    try:
+                        media_handler(*media)
+                    except Exception as e:
+                        print("[telegram media error: %s]"
+                              % type(e).__name__)
                 continue
             user_id, chat_id, text, _ = parsed
             try:

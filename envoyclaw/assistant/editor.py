@@ -169,6 +169,7 @@ class Editor:
         self.chain = chain
         self.backend_factory = backend_factory or backend_for
         self.url_check = url_check or url_ok
+        self.executors = {}
         self.dir = os.path.join(home, "edits")
         os.makedirs(self.dir, exist_ok=True)
 
@@ -208,6 +209,13 @@ class Editor:
                 return k, self.sites[k]
         known = ", ".join(self.sites) or "none configured"
         raise EditError("unknown site '%s' (known: %s)" % (name, known))
+
+    # generic staged changes (other sub-agents reuse preview + apply)
+    def stage(self, rec):
+        eid = sha("%s%s" % (rec, time.time()))[:8]
+        rec = dict(rec, id=eid, status="pending", created=time.time())
+        self._save(rec)
+        return eid
 
     # -- 1. preview
     def propose(self, arg):
@@ -258,6 +266,19 @@ class Editor:
         if rec["status"] != "pending":
             raise EditError("change %s is %s, not pending"
                             % (eid, rec["status"]))
+        if rec.get("kind"):
+            fn = self.executors.get(rec["kind"])
+            if fn is None:
+                raise EditError("no executor for %s" % rec["kind"])
+            try:
+                out = fn(rec)
+            except IOError as e:
+                rec["status"] = "failed"
+                self._save(rec)
+                return "Change %s failed: %s" % (eid, e)
+            rec["status"] = "done"
+            self._save(rec)
+            return out
         cfg = self.sites[rec["site"]] if rec["site"] in self.sites else None
         if cfg is None:
             raise EditError("site %s is no longer configured" % rec["site"])
@@ -317,6 +338,8 @@ class Editor:
         for fn in sorted(os.listdir(self.dir)):
             if fn.endswith(".json"):
                 r = self._load(fn[:-5])
-                out.append("%s %-11s %s/%s" % (r["id"], r["status"],
-                                               r["site"], r["path"]))
+                out.append("%s %-11s %s" % (
+                    r["id"], r["status"],
+                    ("%s/%s" % (r["site"], r["path"])) if "site" in r
+                    else r.get("kind", "?")))
         return "\n".join(out) or "No edits yet."

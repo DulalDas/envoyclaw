@@ -18,6 +18,15 @@ Standard library only.
 from collections import OrderedDict
 
 
+class Reply(str):
+    """Text reply that can also carry a photo path for the channel."""
+
+    def __new__(cls, text, photo=None):
+        obj = str.__new__(cls, text)
+        obj.photo = photo
+        return obj
+
+
 class Capability:
     def __init__(self, name, summary, handler, writes=False, guard=None):
         self.name = name

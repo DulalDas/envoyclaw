@@ -31,9 +31,12 @@ from ..memory import Memory
 from ..scheduler import Scheduler
 from .reminders import parse_reminder
 from .research import fetch_excerpt, research
-from .capabilities import Capability, Registry
+from .capabilities import Capability, Registry, Reply
 from . import gsc as gsc_mod
+from . import browser as browser_mod
 from . import editor as editor_mod
+from . import github as github_mod
+from . import media as media_mod
 from . import seo as seo_mod
 
 HELP = (
@@ -63,6 +66,8 @@ class Brain:
         self._history = {}  # sender -> recent (role, content) pairs
         self._cfg = load_config(home)
         self._editor = None
+        self._browser = None
+        self._github = None
         self.gsc = None  # tests inject a fake; default builds from env
         self.registry = Registry()
         for name, summary, fn in (
@@ -76,6 +81,20 @@ class Brain:
                         "<site> | opportunities <site> (read-only)",
                  self._gsc)):
             self.registry.register(Capability(name, summary, fn))
+        self.registry.register(Capability(
+            "browse", "browse <url|site [path]>: rendered page text "
+            "(JavaScript runs)", lambda a: self.browser.browse(a)))
+        self.registry.register(Capability(
+            "shot", "shot <url|site [path]>: screenshot",
+            lambda a: Reply(*self._shot(a))))
+        self.registry.register(Capability(
+            "login", "login <site>: sign in to a configured site of yours "
+            "(read-only use afterwards)",
+            lambda a: self.browser.login(a)))
+        self.registry.register(Capability(
+            "gh", "gh repos|issues|prs|ci <repo>; gh issue <repo> :: "
+            "title | body (preview, then apply)",
+            lambda a: self.github.handle(a, self.editor)))
         self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
             "(changes nothing)", lambda a: self.editor.propose(a)))
@@ -163,7 +182,8 @@ class Brain:
             try:
                 return cap.handler(arg)
             except (seo_mod.SeoError, gsc_mod.GscError,
-                    editor_mod.EditError) as e:
+                    editor_mod.EditError, browser_mod.BrowserError,
+                    github_mod.GithubError, media_mod.MediaError) as e:
                 return "%s could not run: %s" % (cap.name, e)
 
         if low.startswith(("research ", "look up ")):
@@ -232,7 +252,43 @@ class Brain:
         if self._editor is None:
             self._editor = editor_mod.Editor(self.home, self._cfg,
                                              chain=self._model())
+            self._editor.executors["gh_issue"] = lambda r: \
+                self.github.create_issue(r["repo"], r["title"], r["body"])
         return self._editor
+
+    @property
+    def browser(self):
+        if self._browser is None:
+            self._browser = browser_mod.Browser(
+                self.home, dict(self._cfg.get("browser", {}),
+                                browser_sites=self._cfg.get(
+                                    "browser_sites", {})))
+        return self._browser
+
+    @property
+    def github(self):
+        if self._github is None:
+            self._github = github_mod.Github(
+                self._cfg.get("github_owner", "DulalDas"))
+        return self._github
+
+    def _shot(self, arg):
+        url, path = self.browser.shot(arg)
+        return "Screenshot of " + url, path
+
+    def handle_media(self, sender, kind, data, mime, caption):
+        """Photo / voice note from the owner."""
+        if kind == "voice":
+            text = media_mod.transcribe(self._cfg, data, mime)
+            if not text:
+                return "I could not hear anything in that voice note."
+            if text.lower().lstrip().startswith(("apply", "rollback")):
+                return ("Heard: %s\nChanges to sites or GitHub must be "
+                        "approved by typing the apply command, not by "
+                        "voice." % text[:200])
+            return "(heard: %s)\n\n%s" % (text[:300],
+                                            self.handle(sender, text))
+        return media_mod.describe_image(self._model(), data, mime, caption)
 
     def _model(self):
         if self.chain is None:
