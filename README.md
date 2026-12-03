@@ -121,6 +121,14 @@ See docs/site-editor.md.
 `browse`, `shot`, `login <site>`, photos, voice notes and `gh ...`.
 See docs/browser-media-github.md.
 
+## Plain language, no commands
+
+In chat mode the bot reads a normal message ("calculatr er seo koro",
+"gotrek.world ta dekho"), picks the read-only tools it needs (up to 3),
+runs them and answers from the results. Site-edit and GitHub-issue
+requests come back as previews with an id; only a typed `apply <id>`
+changes anything. Typed commands still work. See docs/router.md.
+
 ## How it fits together
 
 ```

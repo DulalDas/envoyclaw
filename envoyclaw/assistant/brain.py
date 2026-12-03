@@ -37,6 +37,7 @@ from . import browser as browser_mod
 from . import editor as editor_mod
 from . import github as github_mod
 from . import media as media_mod
+from . import router as router_mod
 from . import seo as seo_mod
 
 HELP = (
@@ -57,35 +58,20 @@ SYSTEM_PROMPT = (
     " not do.")
 
 SELF_KNOWLEDGE = (
-    "\n\nYou are NOT limited to chat. You are a bot with real tools that"
-    " the owner triggers by typing a command (or by pasting a URL, which"
-    " opens it for him). Your abilities:\n"
-    "- Live web: 'research <topic>' (sourced search answer), 'browse"
-    " <url>' (opens the page in a real headless browser, JavaScript"
-    " runs, returns its text), 'shot <url>' (screenshot sent as a"
-    " photo), 'summarize <url>'. You CAN browse the web.\n"
-    "- SEO, read-only: 'seo <keyword>', 'audit <url>', 'competitors"
-    " <keyword>', and 'gsc ...' (Search Console, only works once he has"
-    " connected it).\n"
-    "- Photos he sends are understood (caption = his question). Voice"
-    " notes are transcribed and answered. You cannot reply in voice.\n"
-    "- GitHub: 'gh repos|issues|prs|ci <repo>', 'gh issue <repo> ::"
-    " title | body' (needs 'apply <id>').\n"
-    "- Site editor: 'edit <site> <path> :: <change>' only previews a"
-    " diff; nothing changes until he sends 'apply <id>'; 'rollback"
-    " <id>' undoes it. Works only for sites he has configured.\n"
-    "- 'login <site>' signs in to a configured site, then 'browse <site>"
-    " <path>' reads logged-in pages (read-only).\n"
-    "- Also: remember/recall, remind me ..., status, tasks, 'task <goal>'"
-    " for multi-step work, help.\n"
-    "Some of these need setup that may not be done yet (Search Console,"
-    " GitHub token, editor sites, logins); if a command reports it is"
-    " not connected, say what is missing. When he asks what you can do,"
-    " or whether you can open a site or browse, answer yes and tell him"
-    " the exact command. You cannot touch banking or iMessage."
-    " Never say you have no browsing; if he asked for something a"
-    " command does, tell him to send that command or do it via the"
-    " pasted URL.")
+    "\n\nYou are NOT limited to chat. Behind you is a tool layer that"
+    " runs automatically when the owner asks for something in plain"
+    " language: live web research, opening and reading any public page"
+    " in a real browser, screenshots, SEO audits, keyword and competitor"
+    " research, Search Console data (once connected), GitHub reads,"
+    " understanding photos he sends, transcribing his voice notes, and"
+    " previewing site edits (nothing changes until he types apply <id>)."
+    " You cannot reply in voice, and you cannot touch banking or"
+    " iMessage. You CAN browse the web. If a message reached you, no"
+    " tool matched it: answer as best you can, ask one short clarifying"
+    " question if the request is unclear, and say plainly if something"
+    " needs setup (a token or a login). Never answer by telling him to"
+    " type a command.")
+
 HISTORY_TURNS = 6
 
 
@@ -278,6 +264,9 @@ class Brain:
             auto = self._url_intent(text)
             if auto:
                 return auto
+            routed = self._route(sender, text)
+            if routed is not None:
+                return routed
             return self._chat(sender, text)
         return self._goal(text)
 
@@ -330,6 +319,31 @@ class Brain:
             self.chain = ProviderChain.from_config(
                 self._cfg.get("providers", []))
         return self.chain
+
+    def _route(self, sender, text):
+        """Plain language -> tools -> answer. None means no tool applies
+        (or the router failed) and the caller should just chat."""
+        if len(text.split()) < 3:
+            return None
+        chain = self._model()
+        hist = self._history.get(sender, [])
+        steps = router_mod.plan(chain, self._cfg, text, hist)
+        if not steps:
+            return None
+        results = router_mod.run_steps(self.registry, steps)
+        if not results:
+            return None
+        photo = next((getattr(r, "photo", None)
+                      for _, _, _, r in results if getattr(r, "photo", None)),
+                     None)
+        if any(t in router_mod.PREVIEW_TOOLS for t, _, _, _ in results):
+            answer = "\n\n".join(txt for _, _, txt, _ in results)
+        else:
+            answer = router_mod.synthesize(chain, text, results)
+        hist.append(("user", text))
+        hist.append(("assistant", answer[:600]))
+        self._history[sender] = hist[-2 * HISTORY_TURNS:]
+        return Reply(answer, photo) if photo else answer
 
     URL_RE = re.compile(r"https?://[^\s<>\"']+")
 

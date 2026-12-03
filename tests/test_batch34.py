@@ -302,14 +302,14 @@ class SelfKnowledgeTest(unittest.TestCase):
             json.dump({"default_mode": "chat"}, f)
         return home
 
-    def test_system_prompt_lists_current_abilities(self):
+    def test_system_prompt_knows_abilities_and_never_says_type(self):
         from envoyclaw.assistant import brain
         sp = brain.SYSTEM_PROMPT + brain.SELF_KNOWLEDGE
-        for word in ("browse <url>", "shot <url>", "audit <url>", "seo",
-                     "competitors", "research", "gh repos", "apply <id>",
-                     "rollback", "login <site>", "Photos", "Voice"):
+        for word in ("browser", "screenshots", "SEO audits", "GitHub",
+                     "photos", "voice notes", "apply <id>"):
             self.assertIn(word, sp)
         self.assertIn("You CAN browse the web", sp)
+        self.assertIn("Never answer by telling him to type a command", sp)
 
     def test_chat_sends_self_knowledge(self):
         seen = []
@@ -320,7 +320,7 @@ class SelfKnowledgeTest(unittest.TestCase):
                 return "yes"
         b = Brain(self.chat_home(), chain=C())
         b.handle("o", "tumi ki web browse korte paro?")
-        self.assertIn("You CAN browse the web", seen[0][0]["content"])
+        self.assertIn("You CAN browse the web", seen[-1][0]["content"])
 
     def test_plain_language_url_runs_browser(self):
         calls = []
@@ -350,3 +350,97 @@ class SelfKnowledgeTest(unittest.TestCase):
         b = Brain(self.chat_home(), chain=None)
         out = b.handle("o", "check http://127.0.0.1:22/")
         self.assertIn("Could not open that page", out)
+
+
+class ScriptedChain:
+    """Router call returns the given JSON; every other call is the
+    answer step and records its prompt."""
+
+    def __init__(self, route_json, answer="DONE"):
+        self.route_json, self.answer, self.prompts = route_json, answer, []
+
+    def chat(self, messages, max_tokens=0):
+        content = messages[-1]["content"]
+        self.prompts.append(content)
+        self.systems = getattr(self, "systems", []) + [messages[0]["content"]]
+        if content.startswith("You route one message"):
+            return self.route_json
+        return self.answer
+
+
+class RouterTest(unittest.TestCase):
+    def brain(self, route_json, **caps):
+        home = tempfile.mkdtemp()
+        with open(os.path.join(home, "config.json"), "w") as f:
+            json.dump({"default_mode": "chat"}, f)
+        chain = ScriptedChain(route_json)
+        b = Brain(home, chain=chain)
+        from envoyclaw.assistant.capabilities import Capability
+        for name, fn in caps.items():
+            b.registry.register(Capability(name, "t", fn))
+        return b, chain
+
+    def test_plain_language_runs_tools_and_answers_with_result(self):
+        ran = []
+        b, chain = self.brain(
+            '{"steps":[{"tool":"audit","arg":"https://calculatr.in"},'
+            '{"tool":"gsc","arg":"opportunities calculatr"}]}',
+            audit=lambda a: ran.append(("audit", a)) or "TITLE too long",
+            gsc=lambda a: ran.append(("gsc", a)) or "not connected")
+        out = b.handle("o", "calculatr er seo koro")
+        self.assertEqual(out, "DONE")
+        self.assertEqual(ran, [("audit", "https://calculatr.in"),
+                               ("gsc", "opportunities calculatr")])
+        last = chain.prompts[-1]
+        self.assertIn("TITLE too long", last)
+        self.assertIn("never tell him to type a command", last)
+
+    def test_router_cannot_run_writes_or_login(self):
+        ran = []
+        b, chain = self.brain(
+            '{"steps":[{"tool":"apply","arg":"deadbeef"},'
+            '{"tool":"rollback","arg":"deadbeef"},'
+            '{"tool":"login","arg":"demo"},'
+            '{"tool":"rm","arg":"-rf /"}]}',
+            apply=lambda a: ran.append(a), login=lambda a: ran.append(a))
+        out = b.handle("o", "please do all the things now")
+        self.assertEqual(ran, [])
+        self.assertEqual(out, "DONE")  # fell back to chat, nothing ran
+
+    def test_no_steps_falls_back_to_chat(self):
+        b, chain = self.brain('{"steps":[]}')
+        self.assertEqual(b.handle("o", "ki khobor bhai ki korcho"), "DONE")
+        self.assertIn("You CAN browse the web", chain.systems[-1])
+
+    def test_garbage_router_reply_falls_back(self):
+        b, chain = self.brain("not json at all")
+        self.assertEqual(b.handle("o", "ki khobor bhai ki korcho"), "DONE")
+
+    def test_edit_preview_returned_verbatim(self):
+        b, chain = self.brain(
+            '{"steps":[{"tool":"edit","arg":"s index.html :: x"}]}',
+            edit=lambda a: "PREVIEW only ... Change id abcd1234.")
+        out = b.handle("o", "gotrek er title ta change koro")
+        self.assertIn("Change id abcd1234", out)
+        self.assertEqual(len(chain.prompts), 1)  # no model rewrite
+
+    def test_tool_error_reaches_answer_not_crash(self):
+        def boom(a):
+            raise browser.BrowserError("no Chrome here")
+        b, chain = self.brain('{"steps":[{"tool":"browse","arg":"https://x.io"}]}',
+                              browse=boom)
+        self.assertEqual(b.handle("o", "x.io te ki ache bolo"), "DONE")
+        self.assertIn("no Chrome here", chain.prompts[-1])
+
+    def test_short_messages_skip_router(self):
+        b, chain = self.brain('{"steps":[{"tool":"research","arg":"x"}]}')
+        b.handle("o", "hi bro")
+        self.assertFalse(any(p.startswith("You route") for p in chain.prompts))
+
+    def test_screenshot_photo_survives_routing(self):
+        from envoyclaw.assistant.capabilities import Reply
+        b, chain = self.brain(
+            '{"steps":[{"tool":"shot","arg":"https://x.io"}]}',
+            shot=lambda a: Reply("Screenshot", "/tmp/p.png"))
+        out = b.handle("o", "x.io er ekta chhobi tule dao")
+        self.assertEqual(getattr(out, "photo", None), "/tmp/p.png")
