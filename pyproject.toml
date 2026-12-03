@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "envoyclaw"
+version = "0.1.0"
+description = "A lean self-hosted agentic AI assistant: one Envoy master agent, self-testing worker agents, WhatsApp control. Standard library only."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Dulal Das"}]
+requires-python = ">=3.9"
+keywords = ["ai-assistant", "agents", "self-hosted", "whatsapp", "automation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications :: Chat",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
+
+[project.urls]
+Homepage = "https://github.com/DulalDas/envoyclaw"
+
+[project.scripts]
+envoy = "envoyclaw.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["envoyclaw*"]
