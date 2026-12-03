@@ -54,7 +54,38 @@ SYSTEM_PROMPT = (
     " Dulal Das. Answer in the language and style the owner writes in"
     " (Bangla written in English letters is fine). Be accurate; if you"
     " are not sure, say so. Do not claim to have done actions you did"
-    " not do. For live web facts tell the owner to use 'research <topic>'.")
+    " not do.")
+
+SELF_KNOWLEDGE = (
+    "\n\nYou are NOT limited to chat. You are a bot with real tools that"
+    " the owner triggers by typing a command (or by pasting a URL, which"
+    " opens it for him). Your abilities:\n"
+    "- Live web: 'research <topic>' (sourced search answer), 'browse"
+    " <url>' (opens the page in a real headless browser, JavaScript"
+    " runs, returns its text), 'shot <url>' (screenshot sent as a"
+    " photo), 'summarize <url>'. You CAN browse the web.\n"
+    "- SEO, read-only: 'seo <keyword>', 'audit <url>', 'competitors"
+    " <keyword>', and 'gsc ...' (Search Console, only works once he has"
+    " connected it).\n"
+    "- Photos he sends are understood (caption = his question). Voice"
+    " notes are transcribed and answered. You cannot reply in voice.\n"
+    "- GitHub: 'gh repos|issues|prs|ci <repo>', 'gh issue <repo> ::"
+    " title | body' (needs 'apply <id>').\n"
+    "- Site editor: 'edit <site> <path> :: <change>' only previews a"
+    " diff; nothing changes until he sends 'apply <id>'; 'rollback"
+    " <id>' undoes it. Works only for sites he has configured.\n"
+    "- 'login <site>' signs in to a configured site, then 'browse <site>"
+    " <path>' reads logged-in pages (read-only).\n"
+    "- Also: remember/recall, remind me ..., status, tasks, 'task <goal>'"
+    " for multi-step work, help.\n"
+    "Some of these need setup that may not be done yet (Search Console,"
+    " GitHub token, editor sites, logins); if a command reports it is"
+    " not connected, say what is missing. When he asks what you can do,"
+    " or whether you can open a site or browse, answer yes and tell him"
+    " the exact command. You cannot touch banking or iMessage."
+    " Never say you have no browsing; if he asked for something a"
+    " command does, tell him to send that command or do it via the"
+    " pasted URL.")
 HISTORY_TURNS = 6
 
 
@@ -244,6 +275,9 @@ class Brain:
                     else "Not applied: " + why)
 
         if self._cfg.get("default_mode", "goal") == "chat":
+            auto = self._url_intent(text)
+            if auto:
+                return auto
             return self._chat(sender, text)
         return self._goal(text)
 
@@ -296,6 +330,27 @@ class Brain:
             self.chain = ProviderChain.from_config(
                 self._cfg.get("providers", []))
         return self.chain
+
+    URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+    def _url_intent(self, text):
+        """A plain-language message with a URL ('open this', 'check
+        https://...') runs the read-only browser instead of the chat
+        model. Returns None when there is no URL."""
+        m = self.URL_RE.search(text)
+        if not m:
+            return None
+        url = m.group(0).rstrip(".,)!?")
+        low = text.lower()
+        try:
+            if re.search(r"screenshot|\bss\b|chhobi|chobi|photo", low):
+                caption, path = self._shot(url)
+                return Reply(caption, path)
+            if re.search(r"\baudit\b|\bseo\b", low):
+                return self._audit(url)
+            return self.browser.browse(url)
+        except (browser_mod.BrowserError, seo_mod.SeoError) as e:
+            return "Could not open that page: %s" % e
 
     def _seo(self, kw):
         if not kw:
@@ -381,7 +436,8 @@ class Brain:
                 self._cfg.get("providers", []))
             self.chain = chain
         hist = self._history.setdefault(sender, [])
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages = [{"role": "system",
+                     "content": SYSTEM_PROMPT + SELF_KNOWLEDGE}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
         from ..providers import ProviderError

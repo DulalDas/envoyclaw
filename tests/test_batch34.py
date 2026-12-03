@@ -293,3 +293,60 @@ class RealBrowserTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SelfKnowledgeTest(unittest.TestCase):
+    def chat_home(self):
+        home = tempfile.mkdtemp()
+        with open(os.path.join(home, "config.json"), "w") as f:
+            json.dump({"default_mode": "chat"}, f)
+        return home
+
+    def test_system_prompt_lists_current_abilities(self):
+        from envoyclaw.assistant import brain
+        sp = brain.SYSTEM_PROMPT + brain.SELF_KNOWLEDGE
+        for word in ("browse <url>", "shot <url>", "audit <url>", "seo",
+                     "competitors", "research", "gh repos", "apply <id>",
+                     "rollback", "login <site>", "Photos", "Voice"):
+            self.assertIn(word, sp)
+        self.assertIn("You CAN browse the web", sp)
+
+    def test_chat_sends_self_knowledge(self):
+        seen = []
+
+        class C:
+            def chat(self, messages, max_tokens=0):
+                seen.append(messages)
+                return "yes"
+        b = Brain(self.chat_home(), chain=C())
+        b.handle("o", "tumi ki web browse korte paro?")
+        self.assertIn("You CAN browse the web", seen[0][0]["content"])
+
+    def test_plain_language_url_runs_browser(self):
+        calls = []
+
+        class Br:
+            def browse(self, a):
+                calls.append(("browse", a))
+                return "PAGE"
+
+            def shot(self, a):
+                calls.append(("shot", a))
+                return a, "/nonexistent.png"
+
+        class C:
+            def chat(self, *a, **k):
+                raise AssertionError("must not reach the chat model")
+        b = Brain(self.chat_home(), chain=C())
+        b._browser = Br()
+        self.assertEqual(b.handle("o", "ei site ta open kore dekho "
+                                       "https://gotrek.world/ ."), "PAGE")
+        self.assertEqual(calls[-1], ("browse", "https://gotrek.world/"))
+        r = b.handle("o", "https://gotrek.world screenshot dao")
+        self.assertEqual(r.photo, "/nonexistent.png")
+        self.assertEqual(calls[-1][0], "shot")
+
+    def test_url_failure_is_plain_error(self):
+        b = Brain(self.chat_home(), chain=None)
+        out = b.handle("o", "check http://127.0.0.1:22/")
+        self.assertIn("Could not open that page", out)
