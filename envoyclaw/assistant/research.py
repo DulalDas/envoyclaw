@@ -1,42 +1,139 @@
-"""Web research with sourced answers, using free search only.
+"""Web research with sourced answers, using free keyless search only.
 
-Search goes to DuckDuckGo's HTML endpoint (no API key, no account).
-Result pages are fetched and excerpts pulled, then the configured model
-writes a summary that cites its URLs. Every claim keeps its source;
-when there is no model configured you get the raw results, never a
-made-up synthesis.
+Search backends are tried in order until one returns results:
 
-Rate limits: DuckDuckGo throttles heavy automated use. EnvoyClaw sends
-one request per query and says so in the docs; owners who need volume
-can configure a paid search API key instead.
+1. SearXNG: your own instance (ENVOYCLAW_SEARXNG_URL, comma separated
+   for several) first, then a short list of public instances. Public
+   instances often rate-limit or disable the JSON API for server IPs, so
+   they are best-effort. A self-hosted SearXNG is the reliable option.
+2. DuckDuckGo HTML search. Works from many home connections, but
+   DuckDuckGo challenges most datacenter/VPS IPs ("anomaly" page).
+3. Wikipedia search (official API, no key, works from servers). It only
+   covers encyclopedia topics, so it is the last resort, and the output
+   says which backend answered.
+
+If every backend fails you get an error listing why, never a made-up
+"no results". Result pages are fetched and excerpts pulled, then the
+configured model writes a summary that cites its URLs. With no model
+configured you get the raw results.
 
 Standard library only.
 """
 
+import html as htmlmod
+import json
+import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
 SEARCH_URL = "https://html.duckduckgo.com/html/?q="
+WIKI_API = "https://en.wikipedia.org/w/api.php"
 USER_AGENT = "EnvoyClaw/0.1 (+https://github.com/DulalDas/envoyclaw)"
+# Best-effort public instances (see https://searx.space). They change
+# and throttle often; set ENVOYCLAW_SEARXNG_URL to use your own.
+PUBLIC_SEARXNG = [
+    "https://search.hbubli.cc",
+    "https://search.chocolatemoo53.com",
+    "https://searx.be",
+]
 
 
-def search(query, limit=5):
-    """DuckDuckGo HTML search. Returns [{"title", "url", "snippet"}]."""
-    url = SEARCH_URL + urllib.parse.quote(query)
+class SearchError(IOError):
+    """Raised when every search backend failed."""
+
+
+def _get(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read().decode("utf-8", errors="replace")
+
+
+def searxng_instances():
+    own = [u.strip().rstrip("/") for u in
+           os.environ.get("ENVOYCLAW_SEARXNG_URL", "").split(",")
+           if u.strip()]
+    return own + [u for u in PUBLIC_SEARXNG if u not in own]
+
+
+def search_searxng(query, base, limit=5):
+    """One SearXNG instance via its JSON API."""
+    url = "%s/search?format=json&q=%s" % (base, urllib.parse.quote(query))
+    status, body = _get(url)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            status = resp.status
-            html = resp.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError) as e:
-        raise IOError("search failed: %s" % e)
+        data = json.loads(body)
+    except ValueError:
+        raise IOError("%s did not return JSON (JSON API disabled or "
+                      "bot check)" % base)
+    return parse_searxng(data, limit)
+
+
+def parse_searxng(data, limit=5):
+    out = []
+    for r in data.get("results", []):
+        url, title = r.get("url"), r.get("title")
+        if url and title:
+            out.append({"title": title.strip(), "url": url,
+                        "snippet": (r.get("content") or "").strip()})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search_ddg(query, limit=5):
+    """DuckDuckGo HTML search. Returns [{"title", "url", "snippet"}]."""
+    status, html = _get(SEARCH_URL + urllib.parse.quote(query), timeout=30)
     if status != 200 or "anomaly" in html[:3000].lower():
         raise IOError("DuckDuckGo is throttling automated requests from "
-                      "this server (anomaly challenge); try again later "
-                      "or self-host SearXNG and point research.py at it")
+                      "this IP (anomaly challenge; common on datacenter "
+                      "IPs)")
     return parse_results(html, limit)
+
+
+def search_wikipedia(query, limit=5):
+    """Wikipedia article search via the official API."""
+    url = "%s?action=query&list=search&format=json&utf8=1&srlimit=%d&srsearch=%s" % (
+        WIKI_API, limit, urllib.parse.quote(query))
+    status, body = _get(url)
+    return parse_wikipedia(json.loads(body), limit)
+
+
+def parse_wikipedia(data, limit=5):
+    out = []
+    for r in data.get("query", {}).get("search", []):
+        title = r.get("title")
+        if not title:
+            continue
+        snippet = htmlmod.unescape(_strip_tags(r.get("snippet", "")))
+        out.append({"title": title,
+                    "url": "https://en.wikipedia.org/wiki/" +
+                           urllib.parse.quote(title.replace(" ", "_")),
+                    "snippet": snippet.strip()})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search(query, limit=5, with_backend=False):
+    """Try each backend in order. Returns results (or (results, backend)
+    when with_backend). Raises SearchError if every backend fails or
+    returns nothing; the message lists each failure."""
+    attempts = [("SearXNG %s" % b, lambda b=b: search_searxng(query, b, limit))
+                for b in searxng_instances()]
+    attempts.append(("DuckDuckGo", lambda: search_ddg(query, limit)))
+    attempts.append(("Wikipedia", lambda: search_wikipedia(query, limit)))
+    failures = []
+    for name, fn in attempts:
+        try:
+            results = fn()
+        except (IOError, OSError, ValueError) as e:
+            failures.append("%s: %s" % (name, e))
+            continue
+        if results:
+            return (results, name) if with_backend else results
+        failures.append("%s: no results" % name)
+    raise SearchError("all search backends failed: " + "; ".join(failures))
 
 
 def parse_results(html, limit=5):
@@ -77,12 +174,12 @@ def fetch_excerpt(url, max_chars=3000):
 
 def research(query, chain=None, limit=5):
     """Search, fetch, and (with a model) synthesize. Returns (text, sources)."""
-    results = search(query, limit)
+    results, backend = search(query, limit, with_backend=True)
     sources = [r["url"] for r in results]
     if not results:
         return "No results found for: %s" % query, []
     if chain is None:
-        lines = ["Results for: %s" % query, ""]
+        lines = ["Results for: %s (via %s)" % (query, backend), ""]
         for r in results:
             lines.append("- %s\n  %s\n  %s" % (r["title"], r["url"],
                                                r["snippet"][:200]))
@@ -98,6 +195,9 @@ def research(query, chain=None, limit=5):
               % (query, "\n\n".join(context)))
     answer = chain.chat([{"role": "user", "content": prompt}],
                         max_tokens=1024)
+    if backend == "Wikipedia":
+        answer += ("\n\n(Search fell back to Wikipedia only; other "
+                   "search backends were unavailable.)")
     return answer, sources
 
 

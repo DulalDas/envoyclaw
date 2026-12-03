@@ -38,7 +38,7 @@ rule changes what you can trust.
 - **Assistant features.** Reminders that survive reboots, long-term
   Markdown memory, recurring jobs and conditional heartbeats (proactive
   check-ins that only fire when worth it), sourced web research via
-  free DuckDuckGo, link summarization, todo tracking across days.
+  free keyless search (SearXNG, DuckDuckGo, Wikipedia fallback), link summarization, todo tracking across days.
 - **Skills.** Open `SKILL.md` format, five starter skills included
   (shell, files, web-read, git, self-test), owners can add their own.
 - **Honest self-improvement.** Lessons memory, skill-change proposals
@@ -131,9 +131,17 @@ WhatsApp / CLI ──> brain (router) ──> master (Envoy)
 - **It needs one always-on machine.** A free-tier VPS or an old laptop
   works (the core is stdlib-only and small); a turned-off machine runs
   nothing. The scheduler catches up missed jobs once, on restart.
-- **Web research is best-effort.** DuckDuckGo throttles heavy automated
-  use; excerpts are fetched pages, and pages can lie. The brain must
-  cite sources, but reading them is on you.
+- **Web research is best-effort.** Search is free and keyless, tried in
+  order: SearXNG (your own instance via `ENVOYCLAW_SEARXNG_URL`, then a
+  few public ones), DuckDuckGo HTML, then Wikipedia. DuckDuckGo
+  challenges most datacenter/VPS IPs, and public SearXNG instances often
+  return 429 or disable JSON for server IPs, so from a VPS the usual
+  result is Wikipedia-only (encyclopedia topics, not the whole web).
+  The answer says which backend was used, and if all fail you get an
+  error, not fake results. For full web search from a server, self-host
+  SearXNG (JSON format enabled) and set `ENVOYCLAW_SEARXNG_URL`.
+  Excerpts are fetched pages, and pages can lie. The brain must cite
+  sources, but reading them is on you.
 - **The safety blocklist is not a sandbox.** It refuses obviously
   destructive commands. A motivated bad prompt on a capable model can
   still do damage inside what the blocklist allows. Run as a
