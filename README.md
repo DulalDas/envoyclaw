@@ -104,6 +104,12 @@ proposals
 Anything else is treated as a goal: the Envoy plans tasks, workers
 execute them, proofs get re-run, and `status` shows the truth.
 
+## SEO research (read-only)
+
+`seo <keyword>`, `audit <url>`, `competitors <keyword>` and
+`gsc sites|queries|pages|opportunities <site>`. See
+docs/search-console-setup.md and docs/roadmap.md.
+
 ## How it fits together
 
 ```

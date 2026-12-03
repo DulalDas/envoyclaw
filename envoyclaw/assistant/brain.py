@@ -31,6 +31,9 @@ from ..memory import Memory
 from ..scheduler import Scheduler
 from .reminders import parse_reminder
 from .research import fetch_excerpt, research
+from .capabilities import Capability, Registry
+from . import gsc as gsc_mod
+from . import seo as seo_mod
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -58,6 +61,19 @@ class Brain:
         self.memory = Memory(home)
         self._history = {}  # sender -> recent (role, content) pairs
         self._cfg = load_config(home)
+        self.gsc = None  # tests inject a fake; default builds from env
+        self.registry = Registry()
+        for name, summary, fn in (
+                ("seo", "keyword ideas + who ranks + content brief",
+                 self._seo),
+                ("audit", "on-page SEO check of one URL (read-only)",
+                 self._audit),
+                ("competitors", "top results for a keyword, profiled",
+                 self._competitors),
+                ("gsc", "Search Console: sites | queries <site> | pages "
+                        "<site> | opportunities <site> (read-only)",
+                 self._gsc)):
+            self.registry.register(Capability(name, summary, fn))
 
     def handle(self, sender, text):
         """Return the reply for one inbound owner message."""
@@ -65,7 +81,8 @@ class Brain:
         low = text.lower()
 
         if low in ("help", "/help", "/start"):
-            return HELP
+            return HELP + "\nSub-agents:\n" + "\n".join(
+                self.registry.help_lines())
 
         for prefix in ("task ", "goal "):
             if low.startswith(prefix) and text[len(prefix):].strip():
@@ -119,6 +136,17 @@ class Brain:
             ok = sched.remove(job_id)
             sched.close()
             return "Job cancelled." if ok else "No job with that id."
+
+        cap, arg = self.registry.route(text)
+        if cap is not None:
+            if cap.writes:
+                return ("%s changes things and needs a preview and your "
+                        "OK first; not available from a bare message."
+                        % cap.name)
+            try:
+                return cap.handler(arg)
+            except (seo_mod.SeoError, gsc_mod.GscError) as e:
+                return "%s could not run: %s" % (cap.name, e)
 
         if low.startswith(("research ", "look up ")):
             query = text.split(None, 1)[1]
@@ -180,6 +208,71 @@ class Brain:
         if self._cfg.get("default_mode", "goal") == "chat":
             return self._chat(sender, text)
         return self._goal(text)
+
+    def _seo(self, kw):
+        if not kw:
+            return "Usage: seo <keyword>"
+        ideas = seo_mod.keyword_ideas(kw)
+        try:
+            rows = seo_mod.competitors(kw, limit=5)
+        except IOError as e:
+            rows = []
+            serp_note = "\n(Search results unavailable: %s)" % e
+        else:
+            serp_note = ""
+        out = "Keyword ideas for %s:\n%s" % (
+            kw, "\n".join("- " + i for i in ideas[:15]))
+        if rows:
+            out += "\n\n" + seo_mod.format_competitors(kw, rows)
+        out += serp_note
+        if self.chain is not None and rows:
+            try:
+                brief = self.chain.chat([{
+                    "role": "user",
+                    "content": "Using ONLY this data, give a 5-line content"
+                               " brief for a page targeting '%s': angle,"
+                               " target length, sections, what competitors"
+                               " miss. No ranking promises.\n\n%s"
+                               % (kw, out)}], max_tokens=400)
+                out += "\n\nBrief:\n" + brief
+            except Exception:
+                pass
+        return out
+
+    def _audit(self, url):
+        if not url:
+            return "Usage: audit <url>"
+        page, found = seo_mod.audit(url.split()[0])
+        return seo_mod.format_audit(page, found)
+
+    def _competitors(self, kw):
+        if not kw:
+            return "Usage: competitors <keyword>"
+        return seo_mod.format_competitors(kw, seo_mod.competitors(kw))
+
+    def _gsc(self, arg):
+        g = self.gsc or gsc_mod.Gsc()
+        parts = arg.split(None, 1)
+        sub = parts[0].lower() if parts else "sites"
+        known = g.sites()
+        if sub == "sites":
+            return ("Search Console properties:\n" +
+                    "\n".join("- " + s for s in known)) if known else \
+                "No properties visible to this Google account."
+        if sub not in ("queries", "pages", "opportunities") or len(parts) < 2:
+            return "Usage: gsc sites | gsc queries|pages|opportunities <site>"
+        site = gsc_mod.resolve_site(known, parts[1])
+        if not site:
+            return "No property matches '%s'. Try 'gsc sites'." % parts[1]
+        dim = "page" if sub == "pages" else "query"
+        rows = g.query(site, dimensions=(dim,))
+        if sub == "opportunities":
+            return gsc_mod.format_rows(
+                site, gsc_mod.opportunities(rows),
+                "Near-page-one queries (pos 4-20)")
+        rows.sort(key=lambda r: -r["clicks"] if r["clicks"] else
+                  -r["impressions"] / 1000.0)
+        return gsc_mod.format_rows(site, rows, "Top " + dim + "s")
 
     def _goal(self, text):
         """A goal for the master to plan and dispatch."""
