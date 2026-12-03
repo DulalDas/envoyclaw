@@ -28,9 +28,14 @@ def search(query, limit=5):
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
+            status = resp.status
             html = resp.read().decode("utf-8", errors="replace")
     except (urllib.error.URLError, OSError) as e:
         raise IOError("search failed: %s" % e)
+    if status != 200 or "anomaly" in html[:3000].lower():
+        raise IOError("DuckDuckGo is throttling automated requests from "
+                      "this server (anomaly challenge); try again later "
+                      "or self-host SearXNG and point research.py at it")
     return parse_results(html, limit)
 
 

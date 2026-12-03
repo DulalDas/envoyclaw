@@ -91,7 +91,10 @@ class Brain:
 
         if low.startswith(("research ", "look up ")):
             query = text.split(None, 1)[1]
-            answer, sources = research(query, chain=self.chain)
+            try:
+                answer, sources = research(query, chain=self.chain)
+            except IOError as e:
+                return "Research could not run: %s" % e
             out = answer
             if sources:
                 out += "\n\nSources:\n" + "\n".join(
