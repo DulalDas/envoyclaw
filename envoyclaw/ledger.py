@@ -119,6 +119,22 @@ class Ledger:
                     return self.get(row["id"])
         return None
 
+    def claim_id(self, task_id, worker, lease_seconds=900):
+        """Claim one specific pending task (used when the master assigns
+        a task to a spawned worker process)."""
+        now = time.time()
+        cur = self.db.execute(
+            "UPDATE tasks SET status=?, worker=?, lease_until=?,"
+            " attempts=attempts+1, updated_at=?"
+            " WHERE id=? AND status=?",
+            (RUNNING, worker, now + lease_seconds, now, task_id, PENDING))
+        if cur.rowcount != 1:
+            self.db.commit()
+            return None
+        self._event(task_id, "claimed", "worker=%s (assigned)" % worker)
+        self.db.commit()
+        return self.get(task_id)
+
     def submit_result(self, task_id, result, proof):
         """Worker reports a result plus machine-checkable proof.
 
