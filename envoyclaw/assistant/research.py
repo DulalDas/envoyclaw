@@ -1,0 +1,107 @@
+"""Web research with sourced answers, using free search only.
+
+Search goes to DuckDuckGo's HTML endpoint (no API key, no account).
+Result pages are fetched and excerpts pulled, then the configured model
+writes a summary that cites its URLs. Every claim keeps its source;
+when there is no model configured you get the raw results, never a
+made-up synthesis.
+
+Rate limits: DuckDuckGo throttles heavy automated use. EnvoyClaw sends
+one request per query and says so in the docs; owners who need volume
+can configure a paid search API key instead.
+
+Standard library only.
+"""
+
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SEARCH_URL = "https://html.duckduckgo.com/html/?q="
+USER_AGENT = "EnvoyClaw/0.1 (+https://github.com/DulalDas/envoyclaw)"
+
+
+def search(query, limit=5):
+    """DuckDuckGo HTML search. Returns [{"title", "url", "snippet"}]."""
+    url = SEARCH_URL + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError) as e:
+        raise IOError("search failed: %s" % e)
+    return parse_results(html, limit)
+
+
+def parse_results(html, limit=5):
+    """Parse the DuckDuckGo HTML results page. Kept separate from
+    fetch() so it can be tested offline with a fixture."""
+    results = []
+    blocks = re.findall(
+        r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'
+        r'(.*?)(?=<a[^>]*class="result__a"|$)',
+        html, re.DOTALL)
+    for href, title_html, rest in blocks:
+        url = _unwrap_ddg_link(href)
+        title = _strip_tags(title_html)
+        snip_m = re.search(r'class="result__snippet"[^>]*>(.*?)</a>',
+                           rest, re.DOTALL)
+        snippet = _strip_tags(snip_m.group(1)) if snip_m else ""
+        if url and title:
+            results.append({"title": title.strip(), "url": url,
+                            "snippet": snippet.strip()})
+        if len(results) >= limit:
+            break
+    return results
+
+
+def fetch_excerpt(url, max_chars=3000):
+    """Fetch a page and return visible-ish text, truncated."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError):
+        return ""
+    html = re.sub(r"(?is)<(script|style).*?</\1>", " ", html)
+    text = _strip_tags(html)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:max_chars]
+
+
+def research(query, chain=None, limit=5):
+    """Search, fetch, and (with a model) synthesize. Returns (text, sources)."""
+    results = search(query, limit)
+    sources = [r["url"] for r in results]
+    if not results:
+        return "No results found for: %s" % query, []
+    if chain is None:
+        lines = ["Results for: %s" % query, ""]
+        for r in results:
+            lines.append("- %s\n  %s\n  %s" % (r["title"], r["url"],
+                                               r["snippet"][:200]))
+        return "\n".join(lines), sources
+    context = []
+    for r in results[:3]:
+        excerpt = fetch_excerpt(r["url"])
+        if excerpt:
+            context.append("SOURCE %s:\n%s" % (r["url"], excerpt[:1500]))
+    prompt = ("Answer the query using ONLY the sources below. Cite the "
+              "source URL for every claim. If the sources do not answer "
+              "it, say so.\n\nQUERY: %s\n\n%s"
+              % (query, "\n\n".join(context)))
+    answer = chain.chat([{"role": "user", "content": prompt}],
+                        max_tokens=1024)
+    return answer, sources
+
+
+def _unwrap_ddg_link(href):
+    m = re.search(r"uddg=([^&]+)", href)
+    if m:
+        return urllib.parse.unquote(m.group(1))
+    return href
+
+
+def _strip_tags(html):
+    return re.sub(r"<[^>]+>", "", html)

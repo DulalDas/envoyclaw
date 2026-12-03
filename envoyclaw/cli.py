@@ -91,6 +91,43 @@ def cmd_cancel(args):
     return 0 if ok else 1
 
 
+def cmd_run(args):
+    from .daemon import Daemon
+    home = home_from(args)
+    daemon = Daemon(home)
+    daemon.run(port=args.port, interval=args.interval,
+               verify_token=args.verify_token)
+    return 0
+
+
+def cmd_chat(args):
+    from .assistant.brain import Brain
+    home = home_from(args)
+    brain = Brain(home)
+    print("EnvoyClaw local chat. Ctrl-D to exit.")
+    while True:
+        try:
+            line = input("you> ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if line.strip():
+            print("envoy> " + brain.handle("cli", line))
+    return 0
+
+
+def cmd_pair(args):
+    from .config import load_config, save_config
+    home = home_from(args)
+    cfg = load_config(home)
+    owners = cfg.setdefault("owner_numbers", [])
+    if args.number not in owners:
+        owners.append(args.number)
+        save_config(home, cfg)
+    print("owner added: %s (%d total)" % (args.number, len(owners)))
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="envoy",
@@ -118,6 +155,16 @@ def build_parser():
 
     sp = sub.add_parser("cancel", help="cancel a task")
     sp.add_argument("task")
+
+    sp = sub.add_parser("run", help="run the daemon (envoyd)")
+    sp.add_argument("--port", type=int, default=8080)
+    sp.add_argument("--interval", type=int, default=30)
+    sp.add_argument("--verify-token", default="")
+
+    sub.add_parser("chat", help="talk to the Envoy from this terminal")
+
+    sp = sub.add_parser("pair", help="add an owner WhatsApp number")
+    sp.add_argument("number")
     return p
 
 
@@ -128,6 +175,9 @@ COMMANDS = {
     "list": cmd_list,
     "events": cmd_events,
     "cancel": cmd_cancel,
+    "run": cmd_run,
+    "chat": cmd_chat,
+    "pair": cmd_pair,
 }
 
 
