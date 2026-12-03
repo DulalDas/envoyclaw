@@ -15,7 +15,11 @@ Commands the brain understands:
   tasks                         -> open task list
   proposals                     -> self-improvement proposals pending
   approve proposal <id>         -> apply a proof-passed skill change
-  anything else                 -> a goal: planned into tasks and worked on
+  help                          -> this list
+  task <goal> / goal <goal>     -> a goal: planned into tasks, worked on
+  anything else                 -> default_mode "goal" (planned into
+                                   tasks) or "chat" (answered directly by
+                                   the model with recent context)
 """
 
 import re
@@ -28,17 +32,44 @@ from ..scheduler import Scheduler
 from .reminders import parse_reminder
 from .research import fetch_excerpt, research
 
+HELP = (
+    "EnvoyClaw commands:\n"
+    "- research <topic> / look up <topic>\n"
+    "- summarize <url>\n"
+    "- remember <note>  /  recall <topic>\n"
+    "- remind me in 20 minutes to ...\n"
+    "- status, tasks, jobs, cancel job <id>\n"
+    "- task <goal>: plan it and have workers do it, with proof\n"
+    "Anything else is answered directly in chat mode.")
+
+SYSTEM_PROMPT = (
+    "You are EnvoyClaw, a concise personal assistant for your owner,"
+    " Dulal Das. Answer in the language and style the owner writes in"
+    " (Bangla written in English letters is fine). Be accurate; if you"
+    " are not sure, say so. Do not claim to have done actions you did"
+    " not do. For live web facts tell the owner to use 'research <topic>'.")
+HISTORY_TURNS = 6
+
 
 class Brain:
     def __init__(self, home, chain=None):
         self.home = home
         self.chain = chain
         self.memory = Memory(home)
+        self._history = {}  # sender -> recent (role, content) pairs
+        self._cfg = load_config(home)
 
     def handle(self, sender, text):
         """Return the reply for one inbound owner message."""
         text = (text or "").strip()
         low = text.lower()
+
+        if low in ("help", "/help", "/start"):
+            return HELP
+
+        for prefix in ("task ", "goal "):
+            if low.startswith(prefix) and text[len(prefix):].strip():
+                return self._goal(text[len(prefix):].strip())
 
         if low in ("status", "report"):
             master = Master(self.home, chain=self.chain)
@@ -146,13 +177,41 @@ class Brain:
             return ("Proposal applied." if ok
                     else "Not applied: " + why)
 
-        # Default: a goal for the master to plan and dispatch.
+        if self._cfg.get("default_mode", "goal") == "chat":
+            return self._chat(sender, text)
+        return self._goal(text)
+
+    def _goal(self, text):
+        """A goal for the master to plan and dispatch."""
         master = Master(self.home, chain=self.chain)
         ids = master.plan(text)
         spawned = master.step()["spawned"]
         master.close()
         return ("On it. Planned %d task(s), %d worker(s) started. "
                 "Ask 'status' any time." % (len(ids), len(spawned)))
+
+    def _chat(self, sender, text):
+        """Answer directly with the configured model chain. Keeps the
+        last few turns per sender in memory only (lost on restart)."""
+        chain = self.chain
+        if chain is None:
+            from ..providers import ProviderChain
+            chain = ProviderChain.from_config(
+                self._cfg.get("providers", []))
+            self.chain = chain
+        hist = self._history.setdefault(sender, [])
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages += [{"role": r, "content": c} for r, c in hist]
+        messages.append({"role": "user", "content": text})
+        from ..providers import ProviderError
+        try:
+            reply = chain.chat(messages)
+        except ProviderError as e:
+            return "The model could not answer right now: %s" % e
+        hist.append(("user", text))
+        hist.append(("assistant", reply))
+        del hist[:-2 * HISTORY_TURNS]
+        return reply
 
 
 def is_owner(cfg, sender):

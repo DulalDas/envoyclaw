@@ -31,6 +31,8 @@ rule changes what you can trust.
   master re-runs. Failures retry (bounded), then fail honestly.
 - **Crash-proof.** Leases, retries and recovery live in the ledger.
   Kill the daemon mid-task, restart, and work resumes from the queue.
+- **Telegram control.** Long-polling, owner-only, no open port, one
+  bot token ([docs/telegram-setup.md](docs/telegram-setup.md)).
 - **WhatsApp control, two routes.** Official Cloud API (no ban risk,
   1,000 free service messages/month/number, Meta setup) or a free
   WAHA/Baileys sidecar (unofficial, real ban risk — documented).

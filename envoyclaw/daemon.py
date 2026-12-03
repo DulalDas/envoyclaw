@@ -17,7 +17,7 @@ import threading
 import time
 
 from .assistant.brain import Brain, is_owner
-from .channels import webhook, whatsapp
+from .channels import telegram, webhook, whatsapp
 from .config import load_config
 from .master import Master
 from .scheduler import Scheduler
@@ -30,6 +30,7 @@ class Daemon:
         self.brain = Brain(home, chain=chain)
         self._sender = None
         self._sender_error = None
+        self.tg = None  # TelegramClient when the Telegram channel is on
 
     @property
     def sender(self):
@@ -61,6 +62,34 @@ class Daemon:
             reply = "Something went wrong handling that: %s" % e
         self.reply(sender, reply)
 
+    def on_telegram(self, user_id, chat_id, text):
+        """Inbound Telegram message. Owner ids only; others get silence."""
+        if not telegram.is_owner(self.config, user_id):
+            return
+        if self.tg is not None:
+            self.tg.typing(chat_id)
+        try:
+            reply = self.brain.handle("tg:%s" % user_id, text)
+        except Exception as e:  # a bad message must never kill the daemon
+            reply = "Something went wrong handling that: %s" % e
+        self.tg_send(chat_id, reply)
+
+    def tg_send(self, chat_id, text):
+        if self.tg is None:
+            print("[telegram off] reply to %s: %s" % (chat_id, text))
+            return
+        try:
+            self.tg.send(chat_id, text)
+        except telegram.TelegramError as e:
+            print("[telegram send failed: %s]" % e)
+
+    def notify_owners(self, text):
+        """Message every owner on every channel that is configured."""
+        for owner in self.config.get("owner_numbers", []):
+            self.reply(owner, text)
+        for uid in self.config.get("owner_telegram_ids", []):
+            self.tg_send(uid, text)  # a private chat id equals the user id
+
     def tick(self, now=None):
         master = Master(self.home, chain=self.brain.chain)
         try:
@@ -70,12 +99,10 @@ class Daemon:
         sched = Scheduler(self.home)
         due = sched.due(now)
         sched.close()
-        owners = self.config.get("owner_numbers", [])
         for job in due:
             prompt = job["prompt"]
             if prompt.startswith("REMINDER:"):
-                for owner in owners:
-                    self.reply(owner, prompt)
+                self.notify_owners(prompt)
             else:
                 master = Master(self.home, chain=self.brain.chain)
                 try:
@@ -85,14 +112,24 @@ class Daemon:
                     master.close()
         return len(due)
 
-    def run(self, port=8080, interval=30, verify_token=""):
-        thread = threading.Thread(
-            target=webhook.serve,
-            args=(port, self.on_message, verify_token),
-            daemon=True)
-        thread.start()
-        print("envoyd up: webhook on :%d, tick every %ds" % (port,
-                                                             interval))
+    def run(self, port=8080, interval=30, verify_token="",
+            use_webhook=True, use_telegram=False):
+        if use_webhook:
+            thread = threading.Thread(
+                target=webhook.serve,
+                args=(port, self.on_message, verify_token),
+                daemon=True)
+            thread.start()
+            print("envoyd: webhook on :%d" % port)
+        if use_telegram:
+            self.tg = telegram.TelegramClient()
+            threading.Thread(
+                target=telegram.poll_forever,
+                args=(self.tg, self.on_telegram),
+                daemon=True).start()
+            print("envoyd: telegram polling (owners: %d)"
+                  % len(self.config.get("owner_telegram_ids", [])))
+        print("envoyd up, tick every %ds" % interval)
         while True:
             try:
                 self.tick()

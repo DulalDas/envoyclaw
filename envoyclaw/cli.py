@@ -96,7 +96,9 @@ def cmd_run(args):
     home = home_from(args)
     daemon = Daemon(home)
     daemon.run(port=args.port, interval=args.interval,
-               verify_token=args.verify_token)
+               verify_token=args.verify_token,
+               use_webhook=not args.no_webhook,
+               use_telegram=args.telegram)
     return 0
 
 
@@ -125,6 +127,19 @@ def cmd_pair(args):
         owners.append(args.number)
         save_config(home, cfg)
     print("owner added: %s (%d total)" % (args.number, len(owners)))
+    return 0
+
+
+def cmd_pair_telegram(args):
+    from .config import load_config, save_config
+    home = home_from(args)
+    cfg = load_config(home)
+    owners = cfg.setdefault("owner_telegram_ids", [])
+    if str(args.user_id) not in [str(o) for o in owners]:
+        owners.append(int(args.user_id))
+        save_config(home, cfg)
+    print("telegram owner added: %s (%d total)" % (args.user_id,
+                                                   len(owners)))
     return 0
 
 
@@ -160,11 +175,19 @@ def build_parser():
     sp.add_argument("--port", type=int, default=8080)
     sp.add_argument("--interval", type=int, default=30)
     sp.add_argument("--verify-token", default="")
+    sp.add_argument("--no-webhook", action="store_true",
+                    help="do not open the WhatsApp webhook port")
+    sp.add_argument("--telegram", action="store_true",
+                    help="poll Telegram (needs TELEGRAM_BOT_TOKEN)")
 
     sub.add_parser("chat", help="talk to the Envoy from this terminal")
 
     sp = sub.add_parser("pair", help="add an owner WhatsApp number")
     sp.add_argument("number")
+
+    sp = sub.add_parser("pair-telegram",
+                        help="add an owner Telegram user id")
+    sp.add_argument("user_id")
     return p
 
 
@@ -178,6 +201,7 @@ COMMANDS = {
     "run": cmd_run,
     "chat": cmd_chat,
     "pair": cmd_pair,
+    "pair-telegram": cmd_pair_telegram,
 }
 
 

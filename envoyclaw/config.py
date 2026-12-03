@@ -24,6 +24,8 @@ DEFAULTS = {
     "providers": [],
     "max_workers": 3,
     "owner_numbers": [],
+    "owner_telegram_ids": [],
+    "default_mode": "goal",  # "goal": plan tasks; "chat": answer directly
     "whatsapp": {"route": "cloud_api"},
 }
 
