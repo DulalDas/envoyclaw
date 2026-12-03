@@ -333,6 +333,8 @@ class Brain:
         results = router_mod.run_steps(self.registry, steps)
         if not results:
             return None
+        if router_mod.all_failed(results):
+            return router_mod.failure_text(results)  # no model, no guessing
         photo = next((getattr(r, "photo", None)
                       for _, _, _, r in results if getattr(r, "photo", None)),
                      None)

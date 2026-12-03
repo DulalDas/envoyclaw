@@ -115,6 +115,21 @@ def plan(chain, cfg, message, history):
     return steps
 
 
+class FailedResult(str):
+    """Marks a tool result that is an error, not data."""
+
+
+def all_failed(results):
+    return bool(results) and all(isinstance(r, FailedResult)
+                                 for _, _, _, r in results)
+
+
+def failure_text(results):
+    lines = ["I could not do that, so I am not guessing:"]
+    lines += ["- " + txt for _, _, txt, _ in results]
+    return "\n".join(lines)
+
+
 def run_steps(registry, steps):
     """Run steps through the registry. Returns list of (tool, arg, text,
     reply_obj). Errors become text, never exceptions."""
@@ -126,7 +141,7 @@ def run_steps(registry, steps):
         try:
             res = cap.handler(arg)
         except IOError as e:
-            res = "%s failed: %s" % (tool, e)
+            res = FailedResult("%s failed: %s" % (tool, e))
         out.append((tool, arg, str(res), res))
     return out
 
