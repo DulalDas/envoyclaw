@@ -34,3 +34,24 @@ jobs:
           python -m envoyclaw --help >/dev/null
           python -m envoyclaw --home /tmp/envoy-smoke init
           python -m envoyclaw --home /tmp/envoy-smoke status >/dev/null
+
+  deploy:
+    # Release gate: runs only after every test job above is green, and only
+    # for pushes to main. The server re-runs the tests and rolls back by
+    # itself if anything fails (see docs/DEPLOY.md).
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-production
+    steps:
+      - name: Deploy this commit to the server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinned server host key (public); refuse any other host.
+          echo "45.79.126.166 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEQ10oc4U3DaxG/LVOAmTWIFzJr6WDK5Yh3L6PwaZSrg" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            deploy@45.79.126.166 "${{ github.sha }}"
