@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from functools import partial
 
@@ -87,6 +88,11 @@ class WebAgentLive(unittest.TestCase):
             self.assertTrue(shot and os.path.getsize(shot) > 1000)
             # the model was shown the page's fields
             self.assertIn("Topic", chain.prompts[0])
+            for _ in range(20):  # profile cleanup may lag a moment
+                left = [x for x in os.listdir(base) if x.startswith("ec-")]
+                if not left:
+                    break
+                time.sleep(0.5)
             self.assertEqual(os.listdir(base), [os.path.basename(shot)])
         finally:
             webagent._check_public = orig

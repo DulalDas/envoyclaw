@@ -251,11 +251,22 @@ def run(chain, chrome, cfg, base, url, task, max_steps=MAX_STEPS,
             final_text = page["text"]
             final_url = page["url"]
     finally:
-        shutil.rmtree(profile, ignore_errors=True)
+        _remove_profile(profile)
     if not answer:
         answer = ("I ran out of steps before finishing. Last page: %s\n%s"
                   % (final_url, final_text[:900]))
     return answer, shot, log
+
+
+def _remove_profile(path):
+    """Chrome helper processes can still be writing for a moment after
+    the main process exits; retry so no profile dir is left behind."""
+    import os
+    for _ in range(10):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return
+        time.sleep(0.5)
 
 
 def _by_index(page, act):
