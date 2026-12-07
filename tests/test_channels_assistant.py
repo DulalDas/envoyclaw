@@ -151,7 +151,11 @@ class BrainTest(unittest.TestCase):
                  ' "depends_on": []}]')
         brain = Brain(self.home, chain=ProviderChain(
             [FakeProvider("fake", replies=[reply])]))
-        out = brain.handle("o", "clean up my downloads folder")
+        # No real worker process: it would race the status call below
+        # (on a fast runner it fails and finishes before status runs).
+        from unittest import mock
+        with mock.patch("envoyclaw.master.subprocess.Popen"):
+            out = brain.handle("o", "clean up my downloads folder")
         self.assertIn("Planned 1 task", out)
         out = brain.handle("o", "status")
         self.assertIn("pending 1", out)
