@@ -39,6 +39,7 @@ from . import github as github_mod
 from . import media as media_mod
 from . import router as router_mod
 from . import seo as seo_mod
+from . import webagent as webagent_mod
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -51,17 +52,20 @@ HELP = (
     "Anything else is answered directly in chat mode.")
 
 SYSTEM_PROMPT = (
-    "You are EnvoyClaw, a concise personal assistant for your owner,"
-    " Dulal Das. Answer in the language and style the owner writes in"
-    " (Bangla written in English letters is fine). Be accurate; if you"
-    " are not sure, say so. Do not claim to have done actions you did"
-    " not do.")
+    "You are EnvoyClaw, the personal assistant of Dulal Das. Act first,"
+    " talk second. Reply in his language and style (Banglish is fine) in"
+    " at most 5 short lines: result first, no greetings, no filler, no"
+    " repeating his question back. Never ask what to do when you can pick"
+    " a sensible default and do it. Ask ONE short question only when you"
+    " are truly blocked, and say what you need. Never say you cannot do"
+    " something a tool can do. Do not claim actions you did not do.")
 
 SELF_KNOWLEDGE = (
     "\n\nYou are NOT limited to chat. Behind you is a tool layer that"
     " runs automatically when the owner asks for something in plain"
-    " language: live web research, opening and reading any public page"
-    " in a real browser, screenshots, SEO audits, keyword and competitor"
+    " language: live web research, opening any public page in a real"
+    " browser, filling forms, clicking buttons and bringing back the"
+    " actual output (even on a site he owns), screenshots, SEO audits, keyword and competitor"
     " research, Search Console data (once connected), GitHub reads,"
     " understanding photos he sends, transcribing his voice notes, and"
     " previewing site edits (nothing changes until he types apply <id>)."
@@ -73,6 +77,11 @@ SELF_KNOWLEDGE = (
     " type a command.")
 
 HISTORY_TURNS = 6
+
+# Short "yes, go on" style replies that continue the previous request.
+FOLLOWUP = re.compile(
+    r"(?i)^\s*(koro|kor|korun|kore dao|kore dau|ha+n?|hae|haa|yes|yeah|ok|"
+    r"okay|do it|go|go on|no problem|thik ache|dao|dau|try koro)\b")
 
 
 class Brain:
@@ -104,6 +113,10 @@ class Brain:
         self.registry.register(Capability(
             "shot", "shot <url|site [path]>: screenshot",
             lambda a: Reply(*self._shot(a))))
+        self.registry.register(Capability(
+            "operate", "operate <url> :: <task>: operate a public website in a real "
+            "browser (fill forms, click, wait) and bring back the output",
+            self._do_web))
         self.registry.register(Capability(
             "login", "login <site>: sign in to a configured site of yours "
             "(read-only use afterwards)",
@@ -295,6 +308,14 @@ class Brain:
                 self._cfg.get("github_owner", "DulalDas"))
         return self._github
 
+    def _do_web(self, arg):
+        if not arg.strip():
+            return "Usage: operate <url> :: <task>"
+        answer, shot, log = webagent_mod.operate(
+            self.browser, self._model(), arg,
+            hints=router_mod.known_sites(self._cfg))
+        return Reply(answer, shot) if shot else answer
+
     def _shot(self, arg):
         url, path = self.browser.shot(arg)
         return "Screenshot of " + url, path
@@ -323,10 +344,10 @@ class Brain:
     def _route(self, sender, text):
         """Plain language -> tools -> answer. None means no tool applies
         (or the router failed) and the caller should just chat."""
-        if len(text.split()) < 3:
+        hist = self._history.get(sender, [])
+        if len(text.split()) < 3 and not (hist and FOLLOWUP.match(text)):
             return None
         chain = self._model()
-        hist = self._history.get(sender, [])
         steps = router_mod.plan(chain, self._cfg, text, hist)
         if not steps:
             return None
@@ -358,6 +379,11 @@ class Brain:
             return None
         url = m.group(0).rstrip(".,)!?")
         low = text.lower()
+        if re.search(r"generate|fill|submit|click|calculate|convert|result|"
+                     r"output|banao|banai|likho|type kore|dao\b|dau\b", low) \
+                and not re.search(r"screenshot|\bss\b|chhobi|chobi|"
+                                  r"\baudit\b|\bseo\b", low):
+            return None  # a task about the page: the router plans it
         try:
             if re.search(r"screenshot|\bss\b|chhobi|chobi|photo", low):
                 caption, path = self._shot(url)

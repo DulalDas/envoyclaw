@@ -19,3 +19,14 @@ Site names (`calculatr`, `gotrek`, ...) map to URLs through
 `"site_hints": {"name": "https://..."}` in config.json.
 
 Cost: a routed message uses two model calls (route, answer).
+
+## operate (v0.7.0)
+
+`operate <url> :: <task>` drives a real headless Chrome one step at a
+time: the model sees the page text and a numbered list of fields and
+buttons, picks one action (fill, select, click, press Enter, goto, wait,
+done), code performs it, repeat (max 10 steps, 150 s). It brings back the
+actual output plus a screenshot. Code refuses: private hosts, password and
+file fields, and clicks on pay / buy / checkout / delete / sign in /
+subscribe style buttons. The router picks it from plain language, and a
+short follow-up like "koro" continues the previous request.

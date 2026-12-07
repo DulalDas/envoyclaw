@@ -5,4 +5,4 @@ prove their results. Controlled from WhatsApp or the CLI.
 Standard library only. Created by Dulal Das.
 """
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
