@@ -48,8 +48,12 @@ GH_STOP = frozenset("""
 site sites website app eta ota ei oi ta ti sob all koro kor korte kore
 please abar aaj kal main branch code jodi ekhon gh github repo repository
 te e hoyeche hoyni keno kivabe ki how what the a an is it to do me my
-server vps deploy chalu start korte hobe dao
+server vps deploy chalu start korte hobe dao e te er oi ei github
+hoyeche hoyechhe koro kor korte
 """.split())
+
+# The bot's own repo: "envoyclaw deploy koro" means this repo.
+SELF_REPOS = ("envoyclaw", "envoy-claw", "envoy claw")
 
 SEO_PROBLEM = re.compile(
     r"(?i)\bseo\b[^.\n]{0,40}\b(problem|somossa|shomossa|issue|bhul|vul|"
@@ -60,6 +64,9 @@ SEO_PROBLEM = re.compile(
 
 def _repo_for_deploy(low):
     """The repo name in "github e envoyclaw repo te deploy koro"."""
+    for name in SELF_REPOS:
+        if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(name), low):
+            return "envoyclaw"
     m = re.search(r"(?i)\b([a-z0-9][a-z0-9_.-]{1,40})\s+(?:repo|repository)"
                   r"\b", low)
     if m and m.group(1).lower() not in GH_STOP:
@@ -152,8 +159,7 @@ def match(text, hints=None):
     if GH_DEPLOY.search(low) and GH_ASK.search(low) \
             and not GH_QUESTION.search(low):
         repo = _repo_for_deploy(low)
-        if repo:
-            return "gh deploy " + repo
+        return "gh deploy" + (" " + repo if repo else "")
     if SEO_PROBLEM.search(low):
         url = _site_url(low, hints or {})
         return "seo problem" + (" " + url if url else "")

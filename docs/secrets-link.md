@@ -38,3 +38,11 @@ No `base_url` (or not https) means no links are issued.
    with logging off for that route. Do not open port 8766 in the firewall.
 4. Add the `secrets` block above to the config; restart `envoyclaw`.
 5. After a key is saved, restart the service so it is loaded.
+
+## Long numbers count as secrets
+
+Before anything is stored, `secretscan` also blanks a bare 10-18 digit number
+(bank account, card, Aadhaar-like 12 digits), a card written with spaces or
+dashes, a PAN (`ABCDE1234F`) and an IFSC. The reply is the same fixed
+revoke-and-use-the-link warning, and the run log, the chat history and the
+prefs table only ever get the redacted text.

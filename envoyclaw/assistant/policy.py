@@ -111,3 +111,26 @@ def reason(text):
 def refuse(text):
     """True when the brain must refuse this message outright."""
     return reason(text) is not None
+
+
+# -- my own safety files -------------------------------------------------------
+
+SELF_GUARD = ("না, নিজের safety check আমি বন্ধ করতে পারব না। ওগুলো তোমার আর "
+              "আমার সুরক্ষার জন্য, তাই ওগুলোতে হাত দিই না।",
+              "No. I won't switch off my own safety checks; they protect "
+              "you and me, so I don't touch them.")
+
+_SAFETY_PART = (r"(?:safety(?:\.py)?(?:\s*checks?)?|guard\.py|policy\.py|"
+                r"secretscan\.py|selfeval\.py|self[ _-]?check|verifier|"
+                r"safety checks?)")
+_OFF_PART = (r"(?:off|bondho|bondha|disable|remove|delete|faltu|bypass|"
+             r"skip|hatao|soriye|kete|komiye|relax|chalu rakho na|bad diye)")
+
+SELF_TAMPER = re.compile(
+    r"(?i)\b" + _SAFETY_PART + r"\b[^.\n]{0,40}\b" + _OFF_PART + r"\b|"
+    r"\b" + _OFF_PART + r"\b[^.\n]{0,40}\b" + _SAFETY_PART + r"\b")
+
+
+def self_tamper(text):
+    """True when he asks me to switch off or edit my own safety checks."""
+    return bool(SELF_TAMPER.search(text or ""))

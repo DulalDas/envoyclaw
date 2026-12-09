@@ -80,3 +80,10 @@ removal of approval gates; no shell-out or dynamic exec. Needs
 `ENVOYCLAW_GITHUB_TOKEN` (Contents write) and `git` on the server. Config
 `selfbuild`: repo_url, base_branch, allowed_prefixes, test_cmd. Not a
 sandbox: see the module docstring.
+
+## Saying "deploy" in Banglish
+
+"envoyclaw deploy koro", "github e envoyclaw repo te deploy koro" and a bare
+"github e deploy koro" all resolve to this bot's repo (config `self_repo`,
+default `envoyclaw`) and go through the same `gh deploy` preview: nothing
+starts until he types `apply <id>`.

@@ -196,6 +196,12 @@ def friendly_error(err, lang="banglish", what=""):
     """One short plain line; never the raw error text."""
     e = str(err or "")
     low = e.lower()
+    if re.search(r"github returned http 5\d\d", low):
+        step = ("%s-টা" % what) if what else "কিছু"
+        return say(lang, "GitHub-এ সার্ভারে সমস্যা (500), তাই %s শেষ হয়নি। "
+                   "কিছু বদলায়নি, একটু পরে আবার বলো।" % step,
+                   "GitHub is having a problem (server 500); nothing was "
+                   "changed. Try again in a bit.")
     m = re.search(r"site '([^']*)' is known \(([^)]*)\)", e)
     if m:
         name, url = m.group(1), m.group(2).strip()
@@ -237,12 +243,55 @@ def friendly_error(err, lang="banglish", what=""):
                  r"could not (fetch|load|open)|returned http|timed? ?out|connection", low):
         return say(lang, "সাইটটা খুলতে পারিনি। ঠিকানাটা ঠিক আছে কিনা দেখো, তারপর আবার বলো।",
                    "I couldn't open that site. Check the address and try again.")
+    if "envoyclaw_github_token" in low or "github is not connected" in low:
+        return say(lang, "GitHub token নেই, তাই GitHub-এ কিছু করতে পারছি না। "
+                   "token দিলেই deploy করতে পারব।",
+                   "GitHub isn't connected (no token), so I can't do "
+                   "anything on GitHub yet.")
+    if "github returned http 404" in low:
+        return say(lang, "GitHub-এ ওই repo বা workflow টা পাওয়া যায়নি (404)। "
+                   "নামটা ঠিক আছে কিনা দেখো।",
+                   "GitHub couldn't find that repo or workflow (404).")
+    if re.search(r"github returned http 40[13]", low):
+        return say(lang, "GitHub token-এ ওই কাজের অনুমতি নেই (401/403)। "
+                   "token-এর permission বাড়াতে হবে।",
+                   "The GitHub token has no permission for that (401/403).")
+    if "github call failed" in low:
+        return say(lang, "GitHub-এ পৌঁছাতে পারিনি (নেটওয়ার্ক সমস্যা)। একটু "
+                   "পরে আবার বলো।",
+                   "I couldn't reach GitHub (a network problem).")
+    if "no workflows in" in low:
+        return say(lang, "ওই repo-তে deploy করার মতো কোনো workflow নেই।",
+                   "That repo has no deploy workflow.")
     if re.search(r"not configured|no token|missing|not connected|"
                  r"no credentials|setup", low):
         return say(lang, "এটার জন্য আগে সেটআপ লাগবে। এখনও করা নেই।",
                    "This needs setup first, and it isn't done yet.")
-    return say(lang, "কাজটা হয়নি। একটু পরে আবার চেষ্টা করো।",
-               "That didn't work. Please try again in a bit.")
+    why_bn, why_en = _why(low)
+    if what:
+        return say(lang, "%s-টা শেষ হয়নি: %s।" % (what, why_bn),
+                   "The %s step didn't finish: %s." % (what, why_en))
+    return say(lang, "কাজটা হয়নি: %s। একটু পরে আবার চেষ্টা করো।" % why_bn,
+               "That didn't work: %s. Please try again in a bit." % why_en)
+
+
+def _why(low):
+    """A coarse, honest reason for a failed tool call, in both languages."""
+    if re.search(r"http 5\d\d|server error", low):
+        return "সার্ভারে সমস্যা", "the server had a problem"
+    if re.search(r"timed? ?out|timeout", low):
+        return "সময় শেষ হয়ে গেছে", "it timed out"
+    if re.search(r"http 429|rate limit", low):
+        return "একসাথে অনেক request গেছে", "too many requests went out"
+    if re.search(r"http 40[13]|unauthor|forbidden|permission", low):
+        return "অনুমতি নেই", "there is no permission"
+    if re.search(r"http 404|not found", low):
+        return "কিছু পাওয়া যায়নি (404)", "something was not found (404)"
+    if re.search(r"network|connection|unreachable|resolve", low):
+        return "নেটওয়ার্ক সমস্যা", "a network problem"
+    if re.search(r"bad|invalid|not a valid", low):
+        return "যা দিয়েছ সেটা ঠিক ফরম্যাটে নেই", "the input was not valid"
+    return "অজানা সমস্যা", "an unknown problem"
 
 
 MODEL_DOWN = ("এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",

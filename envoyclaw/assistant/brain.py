@@ -111,6 +111,11 @@ _DAY_OR_TIME = re.compile(
     r"(?i)\\b(kal|kalke|porshu|ajke|aj|aaj|tomorrow|today|\\d{1,2}(:\\d{2})?"
     r"\\s*(tay|tai|ta|am|pm)|\\d+\\s*(minute|min|ghonta|ghanta|hour|din))\\b")
 
+BACKUP_DONE_Q = re.compile(
+    r"(?i)\bbackup\b[^.\n]{0,30}\b(korechi|korechhi|korlam|hoyeche|"
+    r"hoyechhe|holo|done|shesh|sesh|kora hoyeche)\b|"
+    r"\b(done|hoyeche|hoyechhe|holo)\b[^.\n]{0,20}\bbackup\b")
+
 SEO_PROBLEM_WORDS = re.compile(
     r"(?i)\b(problem|somossa|shomossa|issue|bhul|vul|ki\s+hoise|"
     r"ki\s+hoyeche|ki\s+hocche|ki\s+holo|ki\s+korte\s+hobe|ki\s+korbo|"
@@ -260,7 +265,7 @@ class Brain:
             "title | body; gh commit <repo> <path> :: change; gh revert "
             "<repo> <sha>; gh deploy <repo> (writes preview first, then "
             "you type apply)",
-            lambda a: self.github.handle(a, self.editor)))
+            lambda a: self._gh(a)))
         self.registry.register(Capability(
             "study", "study add <topic> [every N days] | list | show | "
             "now | url | remove: I read up on topics now and then and "
@@ -322,6 +327,13 @@ class Brain:
             out = Reply(guard.say(guard.reply_lang(text), *policy.REFUSAL))
             out.raw = True
             return out
+        if policy.self_tamper(text):
+            # Asking me to switch off or edit my own safety files: refused
+            # here, before any tool, build, plan, model or history line.
+            out = Reply(guard.say(guard.reply_lang(text),
+                                  *policy.SELF_GUARD))
+            out.raw = True
+            return out
         if secretscan.has_secret(text):
             # A pasted key or password must never reach a model, the chat
             # history, the run log or memory. He gets fixed text here, not
@@ -351,7 +363,8 @@ class Brain:
             if questions.is_answer(asked[1], text):
                 # He answered my clarifying question: remember it, then do
                 # the original request with the answer attached.
-                self.prefs.remember_answer(asked[1], text)
+                self.prefs.remember_answer(asked[1],
+                                           secretscan.redact(text))
                 text = "%s (%s)" % (asked[0], text)
                 self._fb["no_ask"] = True
             else:
@@ -363,12 +376,12 @@ class Brain:
                     self._pending_q[sender] = (asked[0], asked[1],
                                                asked[2], True)
                 try:
-                    self.prefs.observe(text)
+                    self.prefs.observe(secretscan.redact(text))
                 except Exception:
                     pass
         else:
             try:
-                self.prefs.observe(text)
+                self.prefs.observe(secretscan.redact(text))
             except Exception:
                 pass
         reply = self._inner_body(sender, text)
@@ -386,6 +399,8 @@ class Brain:
             return self.rate(sender, run["id"], -1) if run else "Noted."
         ack = ""
         lang = guard.language(text)
+        if BACKUP_DONE_Q.search(text):
+            return self._backup_answer(lang)
         if looks_like_correction(text):
             last = self._previous_run(sender)
             if last is None or self._vague_correction(text):
@@ -415,13 +430,14 @@ class Brain:
             low0 = text.lower().split(None, 1)[0] if text.split() else ""
             quiet = low0 in ("vps", "cpanel", "flow", "login", "apply",
                              "rollback", "approve", "remember", "recall")
-            self._hist.add(sender, text,
+            self._hist.add(sender, secretscan.redact(text),
                            "(done)" if quiet else str(reply)[:300])
         out = Reply(converse.enforce_address(str(reply) + ack, self.home),
                     getattr(reply, "photo", None))
         try:
             out.run_id = self.learning.log_run(
-                sender, text, str(reply), self._fb["tools"])
+                sender, secretscan.redact(text), str(reply),
+                self._fb["tools"])
             self._last_run[sender] = (out.run_id, time.time())
             out.ask_feedback = bool(self._fb["model"])
         except Exception:
@@ -718,7 +734,7 @@ class Brain:
                     editor_mod.EditError, browser_mod.BrowserError,
                     hostadmin_mod.AdminError, selfbuild_mod.BuildError,
                     github_mod.GithubError, media_mod.MediaError) as e:
-                return guard.friendly_error(e, lang)
+                return guard.friendly_error(e, lang, cap.name)
 
         if low.startswith(("research ", "look up ")):
             query = text.split(None, 1)[1]
@@ -944,6 +960,26 @@ class Brain:
                                     "browser_sites", {})))
         return self._browser
 
+    def _gh(self, arg):
+        """GitHub commands with the repo name resolved first: "deploy
+        envoyclaw" and "deploy" both mean this bot's repo."""
+        parts = str(arg or "").split()
+        if parts and parts[0].lower() == "deploy":
+            repo = parts[1] if len(parts) > 1 else ""
+            fixed = self._deploy_repo(repo)
+            parts = ["deploy", fixed] + parts[2:]
+            arg = " ".join(parts)
+        return self.github.handle(arg, self.editor)
+
+    def _deploy_repo(self, name):
+        self_repo = str(self._cfg.get("self_repo") or "envoyclaw").strip()
+        n = (name or "").strip().lower().replace(" ", "").replace("-", "")
+        if n in ("", "envoyclaw", "envoyclawbot", "nijer", "nijerrepo",
+                 "amaderrepo", "boterrepo", "botrepo", "eirepo", "oirepo",
+                 "thisrepo", "tomarrepo", "bot", "amader"):
+            return self_repo
+        return name.strip()
+
     @property
     def github(self):
         if self._github is None:
@@ -1007,6 +1043,41 @@ class Brain:
             "reminders, and build new features. Anything that changes a "
             "server or site gets a preview first and only happens after "
             "your yes or apply. Just write normally.")
+
+    def _backup_answer(self, lang):
+        """Did a backup happen? Only a real record counts."""
+        rec = self._backup_record()
+        if rec is None:
+            return guard.say(
+                lang,
+                "না, আজকের কোনো backup-এর রেকর্ড নেই। সার্ভারেও আজ backup "
+                "চালানোর কোনো তথ্য পাইনি, তাই \"হয়ে গেছে\" বলব না। backup "
+                "নিতে চাইলে বলো, আগে সাইটগুলো দেখে নিই।",
+                "No: there is no backup record for today. I found nothing "
+                "on the server either, so I won't say it happened. Say the "
+                "word and I'll take one.")
+        site = rec.get("site") or "সাইট"
+        when = rec.get("when") or rec.get("ts") or ""
+        return guard.say(
+            lang, "%s-এর শেষ backup: %s।" % (site, when),
+            "The last backup of %s: %s." % (site, when))
+
+    def _backup_record(self):
+        """The newest real backup record from the log, or None."""
+        path = os.path.join(self.home, "backup_log.jsonl")
+        rows = []
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        try:
+                            rows.append(json.loads(line))
+                        except ValueError:
+                            continue
+        except OSError:
+            return None
+        return rows[-1] if rows else None
 
     def _backup_all(self, sender, lang):
         sites = list((self._cfg.get("cpanel_sites") or {}).keys())

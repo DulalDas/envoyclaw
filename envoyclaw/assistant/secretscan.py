@@ -54,6 +54,17 @@ NAMED = re.compile(
     r"set|koro)?\s*[:=\-]?\s*(['\"\u2018\u2019\u201c\u201d])?"
     r"([^\s'\"\u2018\u2019\u201c\u201d]{6,80})")
 
+# Long numbers: an account number, a card (with or without spaces and
+# dashes), an Aadhaar-like 12 digits, and the Indian business ids (PAN,
+# IFSC). None of these may sit in the history, the run log or prefs.
+NUM_SHAPES = [
+    r"(?<![\w/.\-:])\d{4}(?:[ -]\d{4}){2,3}(?![\w/\-:]|\.\d)",
+    r"(?<![\w/.\-:])\d{10,18}(?![\w/\-:]|\.\d)",
+    r"\b[A-Z]{5}\d{4}[A-Z]\b",
+    r"\b[A-Z]{4}0[A-Z0-9]{6}\b",
+]
+NUM_RE = re.compile("|".join(NUM_SHAPES), re.I)
+
 # Words that follow "password" in normal talk, not a secret.
 STOP = frozenset("""
 ki keno kemon kothay kivabe kivhabe bhule bhul gechi gesi gese hoyeche
@@ -88,6 +99,8 @@ def spans(text):
     for m in SHAPE_RE.finditer(t):
         out.append((m.start(), m.end()))
     for m in LONG.finditer(t):
+        out.append((m.start(), m.end()))
+    for m in NUM_RE.finditer(t):
         out.append((m.start(), m.end()))
     for m in NAMED.finditer(t):
         quoted = bool(m.group(1))
