@@ -106,7 +106,7 @@ class ChromeFlowTest(unittest.TestCase):
                          "result_selector": "a.link"},
                 "views": {"type": "read", "url": base + "/dash",
                           "selector": "#views", "login": False}}}
-        self.br = Browser(self.t.name, {"no_sandbox": True},
+        self.br = Browser(self.t.name, {"no_sandbox": True, "headed": False},
                           env={"U": "me", "P": "pw"})
         self.asked = []
 
