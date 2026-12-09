@@ -19,7 +19,7 @@ import threading
 import time
 
 from .assistant.brain import Brain, is_owner
-from .channels import telegram, webhook, whatsapp
+from .channels import inbox, telegram, webhook, whatsapp
 from . import autoskill, consolidate, review, selfcheck, suggest
 from .config import load_config
 from .learn import Learner
@@ -368,11 +368,17 @@ class Daemon:
         if use_telegram:
             self.tg = telegram.TelegramClient()
             self.brain.notifier = self.notify_owners
+            # The poller only enqueues; one worker answers the backlog in
+            # order, so a slow model call never makes later messages wait
+            # unseen or get lost.
+            self.inbox = inbox.Inbox(self.on_telegram,
+                                     self.on_telegram_media,
+                                     self.on_telegram_callback)
             threading.Thread(
                 target=telegram.poll_forever,
-                args=(self.tg, self.on_telegram),
-                kwargs={"media_handler": self.on_telegram_media,
-                        "callback_handler": self.on_telegram_callback},
+                args=(self.tg, self.inbox.submit_text),
+                kwargs={"media_handler": self.inbox.submit_media,
+                        "callback_handler": self.inbox.submit_callback},
                 daemon=True).start()
             print("envoyd: telegram polling (owners: %d)"
                   % len(self.config.get("owner_telegram_ids", [])))
