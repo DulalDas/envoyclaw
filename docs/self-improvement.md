@@ -81,6 +81,20 @@ broken.
   weekly rhythm is offered as a scheduled job, once. Only "yes" creates it;
   "no" is permanent for that habit.
 
+## Batch 4: safety and proof
+
+- **Real Telegram round-trip test** (`tests/test_telegram_e2e.py`): a local
+  mock of the Bot API, real HTTP, checks polling, typing keep-alive, reply
+  with thumbs buttons, button press, stranger ignored. It caught a
+  threading bug in the learning store that unit tests missed.
+- **Self-update safety.** On start the daemon smoke-checks imports, config
+  and databases; a failure exits non-zero so the deploy script's service
+  check rolls the release back. After an update it replays the regression
+  suite once and warns him about newly broken cases (warn only: the model
+  is an outside service). `python -m envoyclaw selfcheck` runs the smoke check by hand.
+- **Learning log.** `python -m envoyclaw learning-log --out docs/learning-log.md`
+  writes counts and rates only (no private text), safe to publish.
+
 ## What it does NOT do
 
 - **It does not change its own goals.** The owner sets tasks. The

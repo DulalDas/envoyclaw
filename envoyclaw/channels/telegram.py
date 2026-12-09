@@ -122,14 +122,16 @@ def is_owner(cfg, user_id):
 
 
 class TelegramClient:
-    def __init__(self, token=None, timeout=40):
+    def __init__(self, token=None, timeout=40, api=None):
         self.token = token or load_token()
         self.timeout = timeout
+        # api: URL template, overridden only by the offline mock server test
+        self.api = api or API
 
     def call(self, method, params=None, timeout=None):
         body = json.dumps(params or {}).encode("utf-8")
         req = urllib.request.Request(
-            API % (self.token, method), data=body,
+            self.api % (self.token, method), data=body,
             headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(
@@ -200,7 +202,7 @@ class TelegramClient:
         parts.append(data)
         parts.append(("\r\n--%s--\r\n" % boundary).encode())
         req = urllib.request.Request(
-            API % (self.token, "sendPhoto"), data=b"".join(parts),
+            self.api % (self.token, "sendPhoto"), data=b"".join(parts),
             headers={"Content-Type":
                      "multipart/form-data; boundary=" + boundary})
         try:

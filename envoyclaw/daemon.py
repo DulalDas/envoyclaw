@@ -20,7 +20,7 @@ import time
 
 from .assistant.brain import Brain, is_owner
 from .channels import telegram, webhook, whatsapp
-from . import autoskill, consolidate, review, suggest
+from . import autoskill, consolidate, review, selfcheck, suggest
 from .config import load_config
 from .learn import Learner
 from .master import Master
@@ -254,8 +254,37 @@ class Daemon:
                     master.close()
         return len(due)
 
+    def startup_guard(self):
+        """Smoke-check the freshly deployed code. A failure exits non-zero
+        so the deploy script's service check rolls the release back."""
+        problems = selfcheck.smoke(self.home)
+        if problems:
+            print("envoyd: selfcheck FAILED: " + "; ".join(problems[:5]))
+            raise SystemExit(1)
+
+    def _regression_watch(self):
+        """After an update: replay the suite once, warn about breakage."""
+        try:
+            chain = self.brain._model_or_none()
+            if chain is None:
+                return None
+            res = selfcheck.regression(self.home, chain, self.config)
+            if res["broke"]:
+                self.notify_owners(
+                    "After the update to %s, %d answer(s) that used to route "
+                    "right now fail: %s. Nothing was rolled back. Say "
+                    "'revert tuning' if a recent tuning caused it."
+                    % (res["code"], len(res["broke"]),
+                       "; ".join(r[:40] for r in res["broke"][:3])))
+            return res
+        except Exception as e:
+            print("[regression watch error: %s]" % type(e).__name__)
+            return None
+
     def run(self, port=8080, interval=30, verify_token="",
             use_webhook=True, use_telegram=False):
+        self.startup_guard()
+        threading.Thread(target=self._regression_watch, daemon=True).start()
         if use_webhook:
             thread = threading.Thread(
                 target=webhook.serve,

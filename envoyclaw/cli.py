@@ -91,6 +91,30 @@ def cmd_cancel(args):
     return 0 if ok else 1
 
 
+def cmd_selfcheck(args):
+    from . import selfcheck
+    problems = selfcheck.smoke(home_from(args))
+    print("code %s" % selfcheck.code_id())
+    for p in problems:
+        print("PROBLEM:", p)
+    print("selfcheck: %s" % ("FAILED" if problems else "ok"))
+    return 1 if problems else 0
+
+
+def cmd_learning_log(args):
+    from . import learninglog
+    from .learning import LearningStore
+    home = home_from(args)
+    text = learninglog.build(home, LearningStore(home))
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        print("wrote", args.out)
+    else:
+        print(text)
+    return 0
+
+
 def cmd_run(args):
     from .daemon import Daemon
     home = home_from(args)
@@ -182,6 +206,12 @@ def build_parser():
 
     sub.add_parser("chat", help="talk to the Envoy from this terminal")
 
+    sub.add_parser("selfcheck", help="smoke-check the code and databases")
+
+    sp = sub.add_parser("learning-log",
+                        help="counts-only learning report (safe to publish)")
+    sp.add_argument("--out", default="")
+
     sp = sub.add_parser("pair", help="add an owner WhatsApp number")
     sp.add_argument("number")
 
@@ -200,6 +230,8 @@ COMMANDS = {
     "cancel": cmd_cancel,
     "run": cmd_run,
     "chat": cmd_chat,
+    "selfcheck": cmd_selfcheck,
+    "learning-log": cmd_learning_log,
     "pair": cmd_pair,
     "pair-telegram": cmd_pair_telegram,
 }

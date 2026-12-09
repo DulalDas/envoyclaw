@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
 
@@ -111,14 +112,32 @@ class LearningStore:
     def __init__(self, home):
         self.home = home
         os.makedirs(home, exist_ok=True)
-        self.db = sqlite3.connect(os.path.join(home, "learning.db"),
-                                  timeout=10)
-        self.db.row_factory = sqlite3.Row
+        self._local = threading.local()
+        self._conns = []
+        self._conns_lock = threading.Lock()
         self.db.executescript(SCHEMA)
         self.db.commit()
 
+    @property
+    def db(self):
+        """One SQLite connection per thread. The Telegram poller, the
+        webhook server and the daemon tick all share one store object;
+        sqlite3 connections must not cross threads."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(os.path.join(self.home, "learning.db"),
+                                   timeout=10)
+            conn.row_factory = sqlite3.Row
+            self._local.conn = conn
+            with self._conns_lock:
+                self._conns.append(conn)
+        return conn
+
     def close(self):
-        self.db.close()
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            conn.close()
+            self._local.conn = None
 
     # -- runs and ratings ---------------------------------------------------
 
