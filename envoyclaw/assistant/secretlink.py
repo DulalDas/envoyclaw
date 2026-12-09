@@ -146,7 +146,7 @@ class SecretLinks:
                     % (name, ", ".join(ok)))
         if not self.base_url.startswith("https://"):
             return ("link বানাতে পারছি না: HTTPS ঠিকানা সেট করা নেই "
-                    "সেটআপ করা নেই, আমি ঠিক করে নিচ্ছি।")
+                    "(secrets.base_url)। সার্ভারে সেটআপ লাগবে।")
         token = self.create(name)
         if token is None:
             return "অনেকগুলো link খোলা আছে। কিছুক্ষণ পরে আবার বলো।"
