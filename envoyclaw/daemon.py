@@ -294,6 +294,7 @@ class Daemon:
             print("envoyd: webhook on :%d" % port)
         if use_telegram:
             self.tg = telegram.TelegramClient()
+            self.brain.notifier = self.notify_owners
             threading.Thread(
                 target=telegram.poll_forever,
                 args=(self.tg, self.on_telegram),

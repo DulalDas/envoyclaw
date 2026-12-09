@@ -44,6 +44,8 @@ from . import media as media_mod
 from . import router as router_mod
 from . import seo as seo_mod
 from . import webagent as webagent_mod
+from . import flows as flows_mod
+from .captcha import Handoff
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -107,6 +109,8 @@ class Brain:
         self._editor = None
         self._browser = None
         self._github = None
+        self.notifier = None  # fn(text_or_Reply); the daemon sets it
+        self.handoff = Handoff(self._notify)
         self.gsc = None  # tests inject a fake; default builds from env
         self.registry = Registry()
         for name, summary, fn in (
@@ -134,6 +138,11 @@ class Brain:
             "login", "login <site>: sign in to a configured site of yours "
             "(read-only use afterwards)",
             lambda a: self.browser.login(a)))
+        self.registry.register(Capability(
+            "flow", "flow list | login <site> | run <site> <flow> [:: k=v | "
+            "k=v] | schedule daily HH:MM :: run <site> <flow>: login, "
+            "signup, forms, posts, profiles (captchas are handed to you)",
+            self._flow))
         self.registry.register(Capability(
             "gh", "gh repos|issues|prs|ci <repo>; gh issue <repo> :: "
             "title | body (preview, then apply)",
@@ -336,6 +345,9 @@ class Brain:
         text = (text or "").strip()
         low = text.lower()
 
+        if self.handoff.offer(text):  # an answer to a captcha/confirm ask
+            return "Got it."
+
         learned = self._learning_text(low)
         if learned is not None:
             return learned
@@ -508,6 +520,76 @@ class Brain:
             self.browser, self._model(), arg,
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
+
+    def _notify(self, text, photo=None):
+        if self.notifier is not None:
+            self.notifier(Reply(text, photo) if photo else text)
+
+    def _flow(self, arg):
+        parts = arg.split(None, 2)
+        if not parts or parts[0] == "list":
+            return self._runner().describe()
+        if parts[0] == "schedule":
+            return self._flow_schedule(arg[len("schedule"):].strip())
+        if parts[0] == "login" and len(parts) >= 2:
+            site, flow, rest = parts[1], "login", ""
+        elif parts[0] == "run" and len(parts) >= 3:
+            more = parts[2].split(None, 1)
+            site, flow = parts[1], more[0]
+            rest = more[1] if len(more) > 1 else ""
+            if rest.startswith("::"):
+                rest = rest[2:].strip()
+        else:
+            return ("Usage: flow list | flow login <site> | flow run <site> "
+                    "<flow> [:: key=value | key=value]")
+        runner = self._runner()
+        if self.notifier is None:  # CLI / tests: run inline
+            try:
+                text, shot = runner.run(site, flow, rest)
+            except (flows_mod.FlowError, browser_mod.BrowserError) as e:
+                return "flow %s stopped: %s" % (flow, e)
+            return Reply(text, shot) if shot else text
+        import threading
+
+        def work():
+            try:
+                text, shot = runner.run(site, flow, rest)
+                self._notify(text, shot)
+            except (flows_mod.FlowError, browser_mod.BrowserError) as e:
+                self._notify("flow %s on %s stopped: %s" % (flow, site, e))
+            except Exception as e:  # never lose a result silently
+                self._notify("flow %s on %s failed: %s" % (
+                    flow, site, type(e).__name__))
+        threading.Thread(target=work, daemon=True).start()
+        return "Started flow %s on %s. I will message you with the " \
+               "result (and ask if a captcha or approval is needed)." % (
+                   flow, site)
+
+    def _runner(self):
+        return flows_mod.FlowRunner(self.home, self._cfg, self.browser,
+                                    self.handoff)
+
+    def _flow_schedule(self, arg):
+        import re
+        m = re.match(r"(?i)daily (\d{1,2}):(\d{2})\s*::\s*(.+)", arg)
+        if m:
+            expr = "%d %d * * *" % (int(m.group(2)), int(m.group(1)))
+        else:
+            m = re.match(r"(?i)cron ((?:\S+ ){4}\S+)\s*::\s*(.+)", arg)
+            if not m:
+                return ("Usage: flow schedule daily HH:MM :: run <site> "
+                        "<flow>  (or: cron m h dom mon dow :: ...)")
+            expr = m.group(1)
+            m = re.match(r"(.*)", m.group(2))
+        cmd = arg.split("::", 1)[1].strip()
+        if not cmd.lower().startswith(("run ", "login ")):
+            return "After :: give 'run <site> <flow>' or 'login <site>'."
+        sched = Scheduler(self.home)
+        sched.add_cron("flow", expr, "RUN: flow " + cmd)
+        sched.close()
+        return ("Scheduled (%s): flow %s. 'jobs' lists it, 'cancel job "
+                "<id>' removes it. Flows that need approval still ask "
+                "you each time." % (expr, cmd))
 
     def _shot(self, arg):
         url, path = self.browser.shot(arg)

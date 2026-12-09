@@ -56,12 +56,33 @@ def find_chrome(cfg=None):
 
 
 def _flags(cfg, profile):
-    f = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage",
+    cfg = cfg or {}
+    f = ["--disable-gpu", "--disable-dev-shm-usage",
          "--no-first-run", "--disable-extensions",
-         "--user-data-dir=" + profile, "--window-size=1280,900"]
-    if (cfg or {}).get("no_sandbox"):
+         "--user-data-dir=" + profile,
+         "--window-size=%s" % cfg.get("window_size", "1280,900")]
+    if not cfg.get("headed"):
+        f.insert(0, "--headless=new")
+    if cfg.get("no_sandbox"):
         f.append("--no-sandbox")
+    # Optional "looks like a normal desktop browser" settings (config
+    # "browser": user_agent, lang). Plain settings, no stealth patches.
+    if cfg.get("user_agent"):
+        f.append("--user-agent=" + cfg["user_agent"])
+    if cfg.get("lang"):
+        f.append("--lang=" + cfg["lang"])
     return f
+
+
+def display_prefix(cfg):
+    """headed mode needs a display; use xvfb-run when there is none."""
+    if (cfg or {}).get("headed") and not os.environ.get("DISPLAY"):
+        x = shutil.which("xvfb-run")
+        if not x:
+            raise BrowserError("headed mode needs a display: install xvfb "
+                               "(apt install xvfb) or set headed=false")
+        return [x, "-a"]
+    return []
 
 
 def visible_text(html):
@@ -364,12 +385,13 @@ def _fill_js(site, user, pw):
 class Session:
     """A headless Chrome driven over CDP; context manager."""
 
-    def __init__(self, chrome, flags):
+    def __init__(self, chrome, flags, prefix=None):
         self.port = _free_port()
         self.proc = subprocess.Popen(
-            [chrome] + flags + ["--remote-debugging-port=%d" % self.port,
+            list(prefix or []) + [chrome] + flags + ["--remote-debugging-port=%d" % self.port,
                                 "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)  # own process group: stop it whole
         self.ws = None
         self.cdp = None
 
@@ -401,11 +423,17 @@ class Session:
     def __exit__(self, *a):
         if self.ws:
             self.ws.close()
-        self.proc.terminate()
-        try:
-            self.proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(self.proc.pid, sig)
+            except (OSError, ProcessLookupError):
+                break
+            try:
+                self.proc.wait(timeout=8)
+                break
+            except subprocess.TimeoutExpired:
+                continue
 
 
 def wait_loaded(cdp, tries=40):
