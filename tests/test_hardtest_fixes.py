@@ -65,9 +65,9 @@ class FalseSuccessTest(unittest.TestCase):
         self.assertNotIn("Nothing was run", out)
 
     def test_honest_reply_passes(self):
-        b, _, _ = mk(lambda m: "Ami ekhono kichu kori ni. Kon site?")
+        b, _, _ = mk(lambda m: "আমি এখনো কিছু করিনি। কোন সাইট?")
         out = str(b.handle("o", "kichu ekta korte paro tumi bhai"))
-        self.assertIn("Kon site", out)
+        self.assertIn("কোন সাইট", out)
 
     def test_vague_ota_thik_koro_asks(self):
         b, p, _ = mk(lambda m: "compress kore diyechi")
@@ -280,9 +280,9 @@ class ModelFailureTest(unittest.TestCase):
         self.assertEqual(len(p.calls), 2)  # retried once
 
     def test_garbage_then_good(self):
-        seq = iter(["<html>502 Bad Gateway</html>", "Ami thik achi bhai"])
+        seq = iter(["<html>502 Bad Gateway</html>", "আমি ঠিক আছি ভাই"])
         b, _, _ = mk(lambda m: next(seq))
-        self.assertIn("thik achi", str(b.handle("o", "kemon acho tumi bhai")))
+        self.assertIn("ঠিক আছি", str(b.handle("o", "kemon acho tumi bhai")))
 
     def test_empty_output_never_raw(self):
         b, _, _ = mk(lambda m: "   ")
@@ -406,25 +406,28 @@ class AddressTest(unittest.TestCase):
             self.assertEqual(e(t, self.home), t)
 
     def test_through_brain(self):
-        b, _, _ = mk(lambda m: "Tui ki korbi bol, tor ki lagbe re?")
+        b, _, _ = mk(lambda m: "তুই কি করবি বল, তোর কি লাগবে রে?")
         out = str(b.handle("o", "kemon acho tumi bhai ajke"))
-        for bad in ("Tui", "tor ", "korbi", " re"):
+        for bad in ("তুই", "তোর "):
             self.assertNotIn(bad, out)
-        self.assertIn("Tumi", out)
+        self.assertIn("তুমি", out)
 
-    def test_roman_bangla_reply_is_kept(self):
-        # Roman Bangla is his own language: the check leaves it alone.
-        seq = iter(["Ami thik achi bhai, tumi kemon acho", "I am fine."])
+    def test_roman_bangla_reply_is_regenerated(self):
+        # Latin-script Bengali is a failed reply: asked again in Bengali
+        # script, and never sent as it came.
+        seq = iter(["Ami thik achi bhai, tumi kemon acho", "আমি ঠিক আছি।"])
         b, p, _ = mk(lambda m: next(seq))
         out = str(b.handle("o", "How are you doing today my friend"))
-        self.assertEqual(out, "Ami thik achi bhai, tumi kemon acho")
+        self.assertNotIn("Ami thik achi", out)
+        self.assertIn("আমি ঠিক আছি", out)
         self.assertIn("Bengali script", p.calls[-1][0]["content"])
         self.assertNotIn("Answer in English only", p.calls[-1][0]["content"])
 
-    def test_banglish_not_forced_english(self):
+    def test_banglish_reply_is_not_sent_as_is(self):
         b, _, _ = mk(lambda m: "Ami thik achi bhai, tumi kemon acho")
         out = str(b.handle("o", "kemon acho tumi bhai"))
-        self.assertIn("thik achi", out)
+        self.assertNotIn("thik achi", out)
+        self.assertIn("বাংলা", out)
 
     def test_match_language(self):
         self.assertTrue(converse.match_language("how are you", "Fine."))

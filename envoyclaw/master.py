@@ -151,14 +151,13 @@ class Master:
 
     def report(self):
         counts = self.ledger.summary()
-        lines = ["Envoy report:"]
-        lines.append("  pending %d | running %d | verifying %d | done %d"
-                     " | failed %d" % (counts[PENDING], counts["running"],
-                                       counts[VERIFYING], counts[DONE],
-                                       counts["failed"]))
+        lines = ["Envoy রিপোর্ট:"]
+        lines.append("  অপেক্ষায় %d | চলছে %d | যাচাই %d | শেষ %d | ব্যর্থ %d"
+                     % (counts[PENDING], counts["running"],
+                        counts[VERIFYING], counts[DONE], counts["failed"]))
         blocked = self.ledger.blocked()
         if blocked:
-            lines.append("  %d task(s) blocked on dependencies" % len(blocked))
+            lines.append("  %dটি কাজ আগের কাজের উপর নির্ভর করছে" % len(blocked))
         recent = self.ledger.events(limit=5)
         for e in recent:
             lines.append("  - %s %s: %s" % (e["kind"], e["task_id"] or "-",

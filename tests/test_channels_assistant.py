@@ -158,7 +158,7 @@ class BrainTest(unittest.TestCase):
             out = brain.handle("o", "clean up my downloads folder")
         self.assertIn("কাজ ভাগ করলাম", out)
         out = brain.handle("o", "status")
-        self.assertIn("pending 1", out)
+        self.assertIn("অপেক্ষায় 1", out)
 
     def test_owner_allowlist(self):
         from envoyclaw.config import load_config

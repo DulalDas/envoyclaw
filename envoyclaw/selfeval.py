@@ -60,6 +60,10 @@ def check(chain, request, evidence, answer, use_model=True):
     if bad:
         notes.append("these numbers are not in the tool output: "
                      + ", ".join(bad[:5]))
+    if evidence and not bad and re.search(r"\d", answer or ""):
+        # Every number in the answer came from the tool output, so the
+        # answer is measured: no doubt note, and no caveat on top of it.
+        return ""
     if use_model and chain is not None and not notes and evidence:
         try:
             data = parse_json_reply(chain.chat([{

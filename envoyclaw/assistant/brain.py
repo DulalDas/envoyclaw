@@ -221,6 +221,7 @@ class Brain:
         self._github = None
         self._builder = None
         self._build_thread = None
+        self._build_hb = None  # last stage report
         self._notifier = None  # fn(text_or_Reply); the daemon sets it
         self._pending_notices = []  # said before a notifier existed
         self._build_state = None  # {"stage": ..., "started": ...}
@@ -840,6 +841,9 @@ class Brain:
                         routed, self._hist.get(sender))
                 if routed is not None:
                     return routed
+            natural = self._natural_edit(sender, text, lang)
+            if natural is not None:
+                return natural
             return self._chat(sender, text)
         return self._goal(text)
 
@@ -860,6 +864,12 @@ class Brain:
         return self._builder
 
     BUILD_EXPIRY = 6 * 3600
+    # A build flag is a lease, not a promise. A record with no live thread
+    # expires in minutes, and a thread that reports no stage for a while is
+    # treated as hung: otherwise a dead build answers every message for him
+    # with a rising minute count (the Dec 9 loop).
+    BUILD_STALE = 180
+    BUILD_SILENT = 420
 
     def _build_file(self):
         return os.path.join(self.home, "pending_build.json")
@@ -891,8 +901,47 @@ class Brain:
         except OSError:
             pass
 
+    EDIT_ASK = re.compile(
+        r"(?i)\b(change|update|edit|bodlao|bodle|badlao|badle|replace)\b")
+    EDIT_HOW = re.compile(r"(?i)\b(kivabe|kibhabe|kemne|how|ki kore)\b")
+
+    def _natural_edit(self, sender, text, lang):
+        """A change asked for in plain words reaches the editor as a real
+        preview. A promise is not a preview: when no page is named he is
+        asked for it, instead of being told the change will happen."""
+        low = text.lower()
+        if not self.EDIT_ASK.search(low) or self.EDIT_HOW.search(low):
+            return None
+        site = None
+        m = re.search(r"(?i)\b([a-z0-9-]+(?:\.[a-z0-9-]+)+)\b", text)
+        if m and not re.search(r"(?i)\.(?:html?|php|css|js|md|txt|xml)$",
+                               m.group(1)):
+            site = m.group(1)
+        if site is None:
+            for name in router_mod.known_sites(self._cfg):
+                if re.search(r"(?i)\b%s\b" % re.escape(name), text):
+                    site = name
+                    break
+        if site is None:
+            return None
+        fm = re.search(
+            r"(?i)\b([\w./-]+\.(?:html?|php|css|js|md|txt|xml))\b", text)
+        if fm is None:
+            return guard.say(
+                lang,
+                "কোন পেজের ফাইলটা বদলাব? নামটা বলো (যেমন index.html), "
+                "তারপরই preview বানিয়ে দেখাব।",
+                "Which page file should change? Name it (for example "
+                "index.html) and I will build the preview.")
+        try:
+            return self.editor.propose("%s %s :: %s"
+                                       % (site, fm.group(1), text))
+        except editor_mod.EditError as e:
+            return guard.friendly_error(e, lang, "edit")
+
     def _build_stage(self, stage):
         """The builder reports its real stage here."""
+        self._build_hb = time.time()
         self._build_state = {"stage": stage,
                              "started": (self._build_state or {}).get(
                                  "started", time.time())}
@@ -902,10 +951,23 @@ class Brain:
         return BUILD_STAGE_BN.get(stage, "চলছে")
 
     def _build_active(self):
+        now = time.time()
         if self._build_thread is not None and self._build_thread.is_alive():
-            return True
+            if now - (self._build_hb or now) < self.BUILD_SILENT:
+                return True
+            # Alive but silent for minutes: a hung build must not answer
+            # for him. Drop the flag and let the message through.
+            self._build_thread = None
+            self._build_state = None
+            self._clear_build()
+            return False
         rec = self._load_build()
-        return bool(rec and time.time() - rec.get("ts", 0) < self.BUILD_EXPIRY)
+        if rec is None:
+            return False
+        if now - rec.get("ts", 0) < self.BUILD_STALE:
+            return True
+        self._clear_build()
+        return False
 
     def build_status(self):
         """What the build is really doing now, from its own state."""

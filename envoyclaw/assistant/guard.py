@@ -397,9 +397,9 @@ def latin_prose(text):
     bengali = len(re.findall(r"[\u0980-\u09FF]", t))
     if latin < 12 or latin <= 2 * bengali:
         return False
-    # Banglish is his language too: English function words decide, so a
-    # Roman Bangla reply is left alone.
-    return len(ENGLISH.findall(t)) > len(BANGLISH.findall(t))
+    # Bangla-always is the owner's rule: Latin-script Bengali is a failed
+    # reply, not a style choice, so it is regenerated exactly like English.
+    return True
 
 
 def not_bengali(text):

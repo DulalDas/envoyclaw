@@ -75,8 +75,8 @@ class SaneTextTest(unittest.TestCase):
         self.assertEqual(b.chain.providers[0].n, 2)
 
     def test_chat_retry_recovers(self):
-        b, _, _ = brain(lambda n: "}{" if n == 1 else "Ami thik achi bhai")
-        self.assertIn("thik achi", str(b.handle("o", "kemon acho tumi bhai")))
+        b, _, _ = brain(lambda n: "}{" if n == 1 else "আমি ঠিক আছি ভাই")
+        self.assertIn("ঠিক আছি", str(b.handle("o", "kemon acho tumi bhai")))
 
     def test_code_fence_only_reply_never_raw(self):
         b, _, _ = brain(lambda n: "```\n```")

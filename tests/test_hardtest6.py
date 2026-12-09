@@ -174,9 +174,10 @@ class BanglaEnforcedTest(unittest.TestCase):
         self.assertEqual(len(prov.calls), 1)
         self.assertIn(good, out)
 
-    def test_banglish_reply_is_left_alone(self):
-        self.assertFalse(guard.latin_prose("Ami ekhono kichu kori ni. "
-                                           "Kon site ta?"))
+    def test_banglish_reply_is_a_failed_reply(self):
+        # Owner rule: Latin-script Bengali is a failure, not a style choice.
+        self.assertTrue(guard.latin_prose("Ami ekhono kichu kori ni. "
+                                          "Kon site ta?"))
 
     def test_latin_tokens_do_not_trip_the_check(self):
         self.assertFalse(guard.latin_prose("a.test: চালু, এখন 0.25s।"))

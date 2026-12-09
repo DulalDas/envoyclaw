@@ -41,12 +41,14 @@ class BanterTest(unittest.TestCase):
     def test_tumi_enforced_across_turns(self):
         home = tempfile.mkdtemp()
         save_config(home, {"default_mode": "chat"})
-        b = Brain(home, chain=Chain(["Apnar kaj korbo", "Apni bolun"]))
+        b = Brain(home, chain=Chain(["তুই কাজ করবি", "তুই বল"]))
         b._route = lambda s, t: None
-        self.assertEqual(b.handle("o", "Tumi ki bolte paro hello hello"),
-                         "tomar kaj korbo")
-        self.assertEqual(b.handle("o", "ar ekta golpo bolo na"),
-                         "tumi bolo")
+        out = str(b.handle("o", "Tumi ki bolte paro hello hello"))
+        self.assertIn("তুমি", out)
+        self.assertNotIn("তুই", out)
+        out = str(b.handle("o", "ar ekta golpo bolo na"))
+        self.assertIn("তুমি", out)
+        self.assertNotIn("তুই", out)
 
     def test_no_repeat_question(self):
         q = "Kon site niye kaj korbo?"
@@ -59,12 +61,12 @@ class BanterTest(unittest.TestCase):
     def test_banter_drops_pending_question(self):
         home = tempfile.mkdtemp()
         save_config(home, {"default_mode": "chat"})
-        b = Brain(home, chain=Chain(["Haha, ashole ami ekta bot!"]))
+        b = Brain(home, chain=Chain(["হাহা, আসলে আমি একটা বট!"]))
         b._route = lambda s, t: None
         b._pending_q["o"] = ("amar kaj koro", "Kon site?", 9e12)
         out = b.handle("o", "Bol na bolo hobe")
         self.assertNotIn("o", b._pending_q)
-        self.assertIn("Haha", out)
+        self.assertIn("হাহা", out)
         # a real answer still completes the pending request
         b._pending_q["o"] = ("amar kaj koro", "Kon site?", 9e12)
         self.assertFalse(converse.is_banter("calculatr"))
