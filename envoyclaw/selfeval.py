@@ -1,0 +1,80 @@
+"""Self-evaluation: check an answer against its evidence before sending.
+
+Two checks, cheapest first:
+
+1. Deterministic: every number in the answer must appear in the tool
+   output or in the owner's own message. A number out of nowhere is the
+   classic invented fact, and catching it needs no model call.
+2. Model second opinion (optional): a short yes/no prompt asking whether
+   the answer is supported by the evidence. It can only ADD a warning;
+   it never rewrites the answer and a model failure is silent.
+
+The result is a doubt note appended to the reply, never a refusal: the
+owner sees the answer and the reason for doubt.
+
+Standard library only.
+"""
+
+import re
+
+from .providers import ProviderError, parse_json_reply
+
+NUM_RE = re.compile(r"\d[\d,]*\.?\d*")
+
+EVAL_PROMPT = """You check an assistant's answer against the evidence it was given.
+Reply with ONE JSON object only: {"supported": true or false, "issue": "one short sentence, empty if supported"}
+"supported" is false only if the answer states a concrete fact, number or
+action that the evidence does not back up.
+
+Request: %s
+
+Evidence:
+%s
+
+Answer:
+%s
+"""
+
+
+def _norm(n):
+    return n.replace(",", "").rstrip(".")
+
+
+def unsupported_numbers(answer, evidence, request=""):
+    """Numbers (2+ digits) in the answer that the evidence and the
+    request never mention."""
+    seen = set(_norm(n) for n in NUM_RE.findall(evidence or ""))
+    seen |= set(_norm(n) for n in NUM_RE.findall(request or ""))
+    bad = []
+    for n in NUM_RE.findall(answer or ""):
+        v = _norm(n)
+        if len(v.replace(".", "")) >= 2 and v not in seen and v not in bad:
+            bad.append(v)
+    return bad
+
+
+def check(chain, request, evidence, answer, use_model=True):
+    """Return a doubt note string, or "" when the answer holds up."""
+    notes = []
+    bad = unsupported_numbers(answer, evidence, request)
+    if bad:
+        notes.append("these numbers are not in the tool output: "
+                     + ", ".join(bad[:5]))
+    if use_model and chain is not None and not notes and evidence:
+        try:
+            data = parse_json_reply(chain.chat([{
+                "role": "user", "content": EVAL_PROMPT % (
+                    request[:600], evidence[:3000], answer[:1500])}],
+                max_tokens=150))
+            if data.get("supported") is False and data.get("issue"):
+                notes.append(str(data["issue"])[:200])
+        except (ProviderError, ValueError, AttributeError):
+            pass
+    return "; ".join(notes)
+
+
+def flag(answer, note):
+    if not note:
+        return answer
+    return "%s\n\n(Not fully sure: %s. Tell me if that is wrong.)" % (
+        answer, note)

@@ -68,6 +68,21 @@ def parse_update(update):
     return (user["id"], chat["id"], text, update.get("update_id"))
 
 
+def parse_callback(update):
+    """Return (user_id, chat_id, data, callback_id) for a button press in
+    a private chat, else None."""
+    cb = update.get("callback_query")
+    if not cb:
+        return None
+    user = cb.get("from") or {}
+    msg = cb.get("message") or {}
+    chat = msg.get("chat") or {}
+    if user.get("is_bot") or "id" not in user or "id" not in chat \
+            or chat.get("type") != "private" or not cb.get("data"):
+        return None
+    return (user["id"], chat["id"], cb["data"], cb.get("id"))
+
+
 MAX_MEDIA = 8 * 1024 * 1024
 
 
@@ -131,15 +146,30 @@ class TelegramClient:
 
     def get_updates(self, offset=None, poll_seconds=25):
         params = {"timeout": poll_seconds,
-                  "allowed_updates": ["message"]}
+                  "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             params["offset"] = offset
         return self.call("getUpdates", params, timeout=poll_seconds + 15)
 
-    def send(self, chat_id, text):
-        for chunk in split_text(text):
-            self.call("sendMessage", {"chat_id": chat_id, "text": chunk,
-                                      "disable_web_page_preview": True})
+    def send(self, chat_id, text, buttons=None):
+        """Send text in Telegram-sized chunks. buttons is an optional
+        list of (label, callback_data) shown under the LAST chunk."""
+        chunks = split_text(text)
+        for i, chunk in enumerate(chunks):
+            params = {"chat_id": chat_id, "text": chunk,
+                      "disable_web_page_preview": True}
+            if buttons and i == len(chunks) - 1:
+                params["reply_markup"] = {"inline_keyboard": [
+                    [{"text": label, "callback_data": data}
+                     for label, data in buttons]]}
+            self.call("sendMessage", params)
+
+    def answer_callback(self, callback_id, text=""):
+        try:
+            self.call("answerCallbackQuery", {
+                "callback_query_id": callback_id, "text": text[:180]})
+        except TelegramError:
+            pass
 
     def download(self, file_id):
         """Fetch a file by id. Never echoes the URL (it has the token)."""
@@ -188,8 +218,39 @@ class TelegramClient:
             pass
 
 
+class TypingKeepAlive:
+    """Keep Telegram's typing indicator alive while a reply is prepared.
+
+    Telegram clears the indicator after about 5 seconds, so it is
+    re-sent every `every` seconds until the context exits (reply sent
+    or error). Use as: with TypingKeepAlive(client, chat_id): work()
+    """
+
+    def __init__(self, client, chat_id, every=4.0):
+        import threading
+        self.client = client
+        self.chat_id = chat_id
+        self.every = every
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.client.typing(self.chat_id)
+            self._stop.wait(self.every)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(timeout=2)
+        return False
+
+
 def poll_forever(client, handler, stop=None, sleep=time.sleep,
-                 media_handler=None):
+                 media_handler=None, callback_handler=None):
     """Long-poll and call handler(user_id, chat_id, text) per message.
     Errors back off and retry; one bad message never stops the loop.
     A 409 means another poller holds this token, so wait longer."""
@@ -206,6 +267,14 @@ def poll_forever(client, handler, stop=None, sleep=time.sleep,
             continue
         for upd in updates:
             offset = upd["update_id"] + 1
+            cbq = parse_callback(upd) if callback_handler else None
+            if cbq is not None:
+                try:
+                    callback_handler(*cbq)
+                except Exception as e:
+                    print("[telegram callback error: %s]"
+                          % type(e).__name__)
+                continue
             parsed = parse_update(upd)
             if parsed is None:
                 media = parse_media(upd) if media_handler else None

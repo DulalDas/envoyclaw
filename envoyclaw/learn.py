@@ -30,6 +30,7 @@ import time
 import uuid
 
 from .config import load_config
+from .learning import LearningStore
 from .ledger import FAILED
 from .memory import Memory
 from .providers import ProviderError
@@ -49,6 +50,7 @@ class Learner:
         self.home = home
         self.memory = Memory(home)
         self.chain = chain
+        self.store = LearningStore(home)
         self.proposals_dir = os.path.join(home, "proposals")
         os.makedirs(self.proposals_dir, exist_ok=True)
 
@@ -74,12 +76,33 @@ class Learner:
                 task["title"], outcome,
                 (task.get("result") or "no result")[:200]))
         lesson = "[%s] %s (%s)" % (outcome, text, task["title"])
-        self.memory.remember("lessons", lesson)
+        self.memory.remember("lessons", lesson)  # readable copy
+        self.store.add_lesson(text, title=task["title"], outcome=outcome)
         return lesson
 
     def recall_lessons(self, query, limit=5):
-        """Lessons relevant to a new task, for the worker prompt."""
+        """Lessons relevant to a new task, for the worker prompt.
+        Scored: lessons that helped rank up, ones that keep failing
+        rank down (see LearningStore.recall_lessons)."""
+        rows = self.store.recall_lessons(query, limit=limit)
+        if rows:
+            return [r["text"] for r in rows]
         return self.memory.recall(query, limit=limit)
+
+    def lessons_for(self, query, limit=4):
+        """(texts, ids) so the caller can credit or blame them later."""
+        rows = self.store.recall_lessons(query, limit=limit)
+        return [r["text"] for r in rows], [r["id"] for r in rows]
+
+    def finish(self, task):
+        """A task reached a final state: settle its lessons, write a new
+        one. Never raises: learning must not break the master."""
+        try:
+            ok = task["status"] != FAILED
+            self.store.settle_task(task["id"], ok)
+            return self.record_lesson(task)
+        except Exception:
+            return None
 
     # -- 2. skill self-improvement -----------------------------------------
 

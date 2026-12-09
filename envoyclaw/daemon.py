@@ -13,6 +13,7 @@ is politely ignored.
 Standard library only.
 """
 
+import contextlib
 import os
 import threading
 import time
@@ -67,29 +68,52 @@ class Daemon:
         """Inbound Telegram message. Owner ids only; others get silence."""
         if not telegram.is_owner(self.config, user_id):
             return
-        if self.tg is not None:
-            self.tg.typing(chat_id)
+        # Typing stays on until the reply is actually sent: Telegram
+        # clears the indicator after ~5s, so it is re-sent every 4s.
+        with self._typing(chat_id):
+            try:
+                reply = self.brain.handle("tg:%s" % user_id, text)
+            except Exception as e:  # a bad message must never kill the daemon
+                reply = "Something went wrong handling that: %s" % e
+            self.tg_send(chat_id, reply)
+
+    def _typing(self, chat_id):
+        if self.tg is None:
+            return contextlib.nullcontext()
+        return telegram.TypingKeepAlive(self.tg, chat_id)
+
+    def on_telegram_callback(self, user_id, chat_id, data, callback_id):
+        """A thumbs button under a reply: fb:<run id>:up|down."""
+        if not telegram.is_owner(self.config, user_id) or self.tg is None:
+            return
+        parts = (data or "").split(":")
+        if len(parts) != 3 or parts[0] != "fb" or parts[2] not in ("up",
+                                                                    "down"):
+            self.tg.answer_callback(callback_id)
+            return
         try:
-            reply = self.brain.handle("tg:%s" % user_id, text)
-        except Exception as e:  # a bad message must never kill the daemon
-            reply = "Something went wrong handling that: %s" % e
-        self.tg_send(chat_id, reply)
+            msg = self.brain.rate("tg:%s" % user_id, parts[1],
+                                  1 if parts[2] == "up" else -1)
+        except Exception as e:
+            msg = "Could not save that: %s" % e
+        self.tg.answer_callback(callback_id, "Noted")
+        self.tg_send(chat_id, msg)
 
     def on_telegram_media(self, user_id, chat_id, kind, file_id, caption,
                           mime, size):
         if not telegram.is_owner(self.config, user_id) or self.tg is None:
             return
-        self.tg.typing(chat_id)
-        try:
-            if size and size > telegram.MAX_MEDIA:
-                reply = "That file is too big (limit 8 MB)."
-            else:
-                data = self.tg.download(file_id)
-                reply = self.brain.handle_media(
-                    "tg:%s" % user_id, kind, data, mime, caption)
-        except Exception as e:
-            reply = "Could not handle that %s: %s" % (kind, e)
-        self.tg_send(chat_id, reply)
+        with self._typing(chat_id):
+            try:
+                if size and size > telegram.MAX_MEDIA:
+                    reply = "That file is too big (limit 8 MB)."
+                else:
+                    data = self.tg.download(file_id)
+                    reply = self.brain.handle_media(
+                        "tg:%s" % user_id, kind, data, mime, caption)
+            except Exception as e:
+                reply = "Could not handle that %s: %s" % (kind, e)
+            self.tg_send(chat_id, reply)
 
     def tg_send(self, chat_id, text):
         if self.tg is None:
@@ -106,7 +130,16 @@ class Daemon:
                     except OSError:
                         pass
                 return
-            self.tg.send(chat_id, text)
+            buttons = None
+            run_id = getattr(text, "run_id", None)
+            if run_id and getattr(text, "ask_feedback", False) and \
+                    self.config.get("feedback_buttons", True):
+                buttons = [("\U0001f44d", "fb:%s:up" % run_id),
+                           ("\U0001f44e", "fb:%s:down" % run_id)]
+            if buttons:
+                self.tg.send(chat_id, text, buttons=buttons)
+            else:
+                self.tg.send(chat_id, text)
         except telegram.TelegramError as e:
             print("[telegram send failed: %s]" % e)
 
@@ -117,12 +150,33 @@ class Daemon:
         for uid in self.config.get("owner_telegram_ids", []):
             self.tg_send(uid, text)  # a private chat id equals the user id
 
+    def _daily_qc(self, now=None):
+        """Lesson hygiene (merge duplicates, expire useless ones), at
+        most once a day. Never raises."""
+        now = now or time.time()
+        stamp = os.path.join(self.home, "learning_qc.ts")
+        try:
+            last = 0
+            if os.path.exists(stamp):
+                with open(stamp) as f:
+                    last = float(f.read())
+            if now - last < 86400:
+                return None
+            res = self.brain.learning.qc(now)
+            with open(stamp, "w") as f:
+                f.write(str(now))
+            return res
+        except Exception as e:
+            print("[lesson qc error: %s]" % type(e).__name__)
+            return None
+
     def tick(self, now=None):
         master = Master(self.home, chain=self.brain.chain)
         try:
             master.step()
         finally:
             master.close()
+        self._daily_qc(now)
         sched = Scheduler(self.home)
         due = sched.due(now)
         sched.close()
@@ -153,7 +207,8 @@ class Daemon:
             threading.Thread(
                 target=telegram.poll_forever,
                 args=(self.tg, self.on_telegram),
-                kwargs={"media_handler": self.on_telegram_media},
+                kwargs={"media_handler": self.on_telegram_media,
+                        "callback_handler": self.on_telegram_callback},
                 daemon=True).start()
             print("envoyd: telegram polling (owners: %d)"
                   % len(self.config.get("owner_telegram_ids", [])))

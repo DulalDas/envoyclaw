@@ -28,7 +28,7 @@ class FakeClient:
         self.sent = []
         self.typed = []
 
-    def send(self, chat_id, text):
+    def send(self, chat_id, text, buttons=None):
         self.sent.append((chat_id, text))
 
     def typing(self, chat_id):

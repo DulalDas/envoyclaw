@@ -391,9 +391,9 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(out, "DONE")
         self.assertEqual(ran, [("audit", "https://calculatr.in"),
                                ("gsc", "opportunities calculatr")])
-        last = chain.prompts[-1]
+        last = [p for p in chain.prompts
+                if "never tell him to type a command" in p][-1]
         self.assertIn("TITLE too long", last)
-        self.assertIn("never tell him to type a command", last)
 
     def test_router_cannot_run_writes_or_login(self):
         ran = []

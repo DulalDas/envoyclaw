@@ -24,8 +24,10 @@ Commands the brain understands:
 
 import re
 
+from .. import evalsuite, selfeval
 from ..config import load_config
 from ..learn import Learner
+from ..learning import LearningStore, looks_like_correction
 from ..master import Master
 from ..memory import Memory
 from ..scheduler import Scheduler
@@ -78,6 +80,9 @@ SELF_KNOWLEDGE = (
 
 HISTORY_TURNS = 6
 
+THUMBS_UP = ("\U0001f44d", "\U0001f44d\U0001f3fd", "good answer", "good job")
+THUMBS_DOWN = ("\U0001f44e", "\U0001f44e\U0001f3fd", "bad answer")
+
 # Short "yes, go on" style replies that continue the previous request.
 FOLLOWUP = re.compile(
     r"(?i)^\s*(koro|kor|korun|kore dao|kore dau|ha+n?|hae|haa|yes|yeah|ok|"
@@ -90,6 +95,10 @@ class Brain:
         self.chain = chain
         self.memory = Memory(home)
         self._history = {}  # sender -> recent (role, content) pairs
+        self.learning = LearningStore(home)
+        self.suite = evalsuite.Suite(self.learning)
+        self._pending = {}  # sender -> run id awaiting "what did you want?"
+        self._fb = {"tools": [], "model": False}
         self._cfg = load_config(home)
         self._editor = None
         self._browser = None
@@ -142,10 +151,114 @@ class Brain:
             guard=lambda a: bool(a.split()) and
             self.editor.can_rollback(a.split()[0])))
 
+    # -- learning wrapper: corrections, ratings, run log ---------------------
+
     def handle(self, sender, text):
-        """Return the reply for one inbound owner message."""
+        """Return the reply for one inbound owner message, and learn
+        from it: log the run, turn corrections into standing rules,
+        take thumbs ratings."""
+        text = (text or "").strip()
+        self._fb = {"tools": [], "model": False}
+        pending = self._pending.pop(sender, None)
+        if pending and text:
+            return self._save_correction(sender, pending, text)
+        if text.lower() in THUMBS_UP:
+            run = self.learning.last_run(sender)
+            return self.rate(sender, run["id"], 1) if run else "Noted."
+        if text.lower() in THUMBS_DOWN:
+            run = self.learning.last_run(sender)
+            return self.rate(sender, run["id"], -1) if run else "Noted."
+        ack = ""
+        if looks_like_correction(text):
+            last = self.learning.last_run(sender)
+            if last:
+                try:
+                    cid, rule = self.learning.add_correction(
+                        last, text, self._model_or_none())
+                    ack = "\n\n(Rule saved [%s]: %s)" % (cid, rule[:160])
+                except Exception:
+                    ack = ""
+        reply = self._handle_core(sender, text)
+        out = Reply(str(reply) + ack, getattr(reply, "photo", None))
+        try:
+            out.run_id = self.learning.log_run(
+                sender, text, str(reply), self._fb["tools"])
+            out.ask_feedback = bool(self._fb["model"])
+        except Exception:
+            out.run_id = None
+            out.ask_feedback = False
+        return out
+
+    def _model_or_none(self):
+        try:
+            chain = self._model()
+            return chain if chain.providers else None
+        except Exception:
+            return None
+
+    def rate(self, sender, run_id, score):
+        """Thumbs up/down on a run (button tap or typed emoji)."""
+        run = self.learning.rate(run_id, score)
+        if run is None:
+            return "That answer is too old to rate."
+        if score > 0:
+            added = self.suite.add_from_run(run)
+            return "\U0001f44d Noted." + (
+                " Saved as a regression test." if added else "")
+        self._pending[sender] = run_id
+        return ("\U0001f44e Noted. Ki chaichile? Ek line e bolo, ami rule "
+                "baniye rakhbo.")
+
+    def _save_correction(self, sender, run_id, wanted):
+        run = self.learning.get_run(run_id)
+        try:
+            cid, rule = self.learning.add_correction(
+                run, wanted, self._model_or_none())
+        except Exception as e:
+            return "Could not save that: %s" % e
+        return "Rule saved [%s]: %s" % (cid, rule[:200])
+
+    def _learning_text(self, low):
+        """rules / forget rule <id> / lessons / suite / suite run."""
+        if low == "rules":
+            rules = self.learning.rules()
+            return "\n".join("%s  %s" % (r["id"], r["rule"][:120])
+                             for r in rules) or "No rules learned yet."
+        if low.startswith("forget rule "):
+            ok = self.learning.forget_rule(low.split()[-1])
+            return "Rule removed." if ok else "No active rule with that id."
+        if low == "lessons":
+            ls = self.learning.lessons()[:15]
+            return "\n".join("%s  +%d/-%d  %s" % (
+                l["id"], l["helped"], l["failed"], l["text"][:100])
+                for l in ls) or "No lessons yet."
+        if low in ("learning", "what did you learn"):
+            st = self.learning.rating_stats()
+            return ("Learning: %d rules, %d lessons, thumbs %d up / %d down"
+                    " over %d runs, %d regression cases." % (
+                        len(self.learning.rules()),
+                        len(self.learning.lessons()), st["up"], st["down"],
+                        st["runs"], len(self.suite.cases(1000))))
+        if low == "suite":
+            cs = self.suite.cases(15)
+            return "\n".join("%s  %s -> %s" % (
+                c["id"], c["request"][:45], c["expect_tools"])
+                for c in cs) or "The suite is empty."
+        if low == "suite run":
+            chain = self._model_or_none()
+            if chain is None:
+                return "No model configured, cannot replay the suite."
+            return evalsuite.format_report(
+                evalsuite.replay(self.suite, chain, self._cfg))
+        return None
+
+    def _handle_core(self, sender, text):
         text = (text or "").strip()
         low = text.lower()
+
+        learned = self._learning_text(low)
+        if learned is not None:
+            return learned
 
         if low in ("help", "/help", "/start"):
             return HELP + "\nSub-agents:\n" + "\n".join(
@@ -354,6 +467,8 @@ class Brain:
         results = router_mod.run_steps(self.registry, steps)
         if not results:
             return None
+        self._fb["tools"] = [t for t, _, _, _ in results]
+        self._fb["model"] = True
         if router_mod.all_failed(results):
             return router_mod.failure_text(results)  # no model, no guessing
         photo = next((getattr(r, "photo", None)
@@ -362,7 +477,18 @@ class Brain:
         if any(t in router_mod.PREVIEW_TOOLS for t, _, _, _ in results):
             answer = "\n\n".join(txt for _, _, txt, _ in results)
         else:
-            answer = router_mod.synthesize(chain, text, results)
+            answer = router_mod.synthesize(
+                chain, text, results,
+                extra=self.learning.rules_block(text))
+            if self._cfg.get("self_eval", True):
+                try:
+                    note = selfeval.check(
+                        chain, text, "\n".join(t for _, _, t, _ in results),
+                        answer, use_model=self._cfg.get(
+                            "self_eval_model", True))
+                    answer = selfeval.flag(answer, note)
+                except Exception:
+                    pass
         hist.append(("user", text))
         hist.append(("assistant", answer[:600]))
         self._history[sender] = hist[-2 * HISTORY_TURNS:]
@@ -461,6 +587,7 @@ class Brain:
 
     def _goal(self, text):
         """A goal for the master to plan and dispatch."""
+        self._fb["model"] = True
         master = Master(self.home, chain=self.chain)
         ids = master.plan(text)
         spawned = master.step()["spawned"]
@@ -477,9 +604,11 @@ class Brain:
             chain = ProviderChain.from_config(
                 self._cfg.get("providers", []))
             self.chain = chain
+        self._fb["model"] = True
         hist = self._history.setdefault(sender, [])
         messages = [{"role": "system",
-                     "content": SYSTEM_PROMPT + SELF_KNOWLEDGE}]
+                     "content": SYSTEM_PROMPT + SELF_KNOWLEDGE
+                     + self.learning.rules_block(text)}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
         from ..providers import ProviderError

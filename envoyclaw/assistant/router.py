@@ -154,11 +154,12 @@ def run_steps(registry, steps):
     return out
 
 
-def synthesize(chain, message, results):
+def synthesize(chain, message, results, extra=""):
     blob = "\n\n".join("## %s %s\n%s" % (t, a, txt[:3000])
                        for t, a, txt, _ in results)
     try:
         return chain.chat([{"role": "user", "content": SYNTH_PROMPT % {
-            "message": message[:1500], "results": blob}}], max_tokens=900)
+            "message": message[:1500], "results": blob} + extra}],
+            max_tokens=900)
     except ProviderError:
         return blob  # still useful: raw tool output beats nothing

@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 from .config import load_config
+from .learn import Learner
 from .ledger import Ledger
 from .providers import ProviderChain, ProviderError, parse_json_reply
 from .safety import check_command
@@ -40,7 +41,7 @@ curl the endpoint), not an echo of the task text.
 Task: %s
 
 Instructions: %s
-"""
+%s"""
 
 
 def execute_plan(plan, cwd, timeout=120):
@@ -65,6 +66,15 @@ def execute_plan(plan, cwd, timeout=120):
     return True, "\n".join(log)
 
 
+def _learn_if_final(learner, ledger, task_id):
+    """Only a task that ran out of attempts yields a (failure) lesson."""
+    if learner is None:
+        return
+    task = ledger.get(task_id)
+    if task is not None and task["status"] == "failed":
+        learner.finish(dict(task))
+
+
 def run_task(home, task_id, chain=None):
     ledger = Ledger(os.path.join(home, "ledger.db"))
     worker_name = "worker-%s" % os.getpid()
@@ -77,19 +87,35 @@ def run_task(home, task_id, chain=None):
 
     if chain is None:
         chain = ProviderChain.from_config(load_config(home).get("providers", []))
+    extra = ""
+    learner = None
+    try:
+        learner = Learner(home, chain=chain)
+        texts, ids = learner.lessons_for(task["title"] + " "
+                                         + task["instructions"])
+        learner.store.mark_used(task_id, ids)
+        if texts:
+            extra += ("\nLessons from past tasks (advice, may be wrong):\n"
+                      + "\n".join("- " + t for t in texts) + "\n")
+        extra += learner.store.rules_block(task["title"])
+    except Exception:
+        extra = ""  # learning is a bonus, never a blocker
     try:
         reply = chain.chat([
             {"role": "user",
-             "content": PLAN_PROMPT % (task["title"], task["instructions"])}])
+             "content": PLAN_PROMPT % (task["title"], task["instructions"],
+                                       extra)}])
         plan = parse_json_reply(reply)
     except (ProviderError, ValueError, KeyError) as e:
         ledger.reject(task_id, "worker could not make a plan: %s" % e)
+        _learn_if_final(learner, ledger, task_id)
         ledger.close()
         return 1
 
     ok, log = execute_plan(plan, workspace)
     if not ok:
         ledger.reject(task_id, "plan failed:\n" + log[-3000:])
+        _learn_if_final(learner, ledger, task_id)
         ledger.close()
         return 1
 

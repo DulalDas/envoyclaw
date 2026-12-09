@@ -19,7 +19,9 @@ import os
 import subprocess
 import sys
 
+from . import selfeval
 from .config import load_config
+from .learn import Learner
 from .ledger import DONE, PENDING, VERIFYING, Ledger
 from .providers import ProviderChain, ProviderError
 from .verify import run_proof
@@ -44,6 +46,12 @@ class Master:
 
     def close(self):
         self.ledger.close()
+
+    def _learner(self):
+        try:
+            return Learner(self.home, chain=self.chain)
+        except Exception:
+            return None
 
     def plan(self, goal):
         """Decompose a goal into ledger tasks. Returns task ids."""
@@ -83,11 +91,29 @@ class Master:
             workspace = os.path.join(self.home, "workspace", task["id"])
             os.makedirs(workspace, exist_ok=True)
             ok, report = run_proof(proof, workspace)
+            learner = self._learner()
             if ok:
+                note = ""
+                if self.config.get("self_eval", True):
+                    try:
+                        note = selfeval.check(
+                            self.chain, task["title"] + " " +
+                            task["instructions"], report,
+                            task["result"] or "", use_model=False)
+                    except Exception:
+                        note = ""
                 self.ledger.accept(task["id"], notes="proof re-run passed")
+                if note:
+                    self.ledger._event(task["id"], "selfeval_doubt", note)
+                    self.ledger.db.commit()
+                if learner is not None:
+                    learner.finish(dict(self.ledger.get(task["id"])))
             else:
                 self.ledger.reject(task["id"],
                                    "proof re-run failed: " + report[-1500:])
+                after = self.ledger.get(task["id"])
+                if learner is not None and after["status"] == "failed":
+                    learner.finish(dict(after))
             outcomes.append((task["id"], ok))
         return outcomes
 
