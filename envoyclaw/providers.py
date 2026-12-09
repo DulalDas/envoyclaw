@@ -18,6 +18,7 @@ Standard library only: HTTP via urllib.
 
 import json
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +26,14 @@ import urllib.request
 
 class ProviderError(Exception):
     """One provider failed; the chain moves to the next."""
+
+
+def _is_timeout_error(error):
+    """Recognize urllib's direct and wrapped socket timeout forms."""
+    if isinstance(error, (socket.timeout, TimeoutError)):
+        return True
+    reason = getattr(error, "reason", None)
+    return isinstance(reason, (socket.timeout, TimeoutError))
 
 
 class Provider:
@@ -60,13 +69,24 @@ class Provider:
             headers["Authorization"] = "Bearer " + key
         req = urllib.request.Request(self.base_url + "/chat/completions",
                                      data=body, headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            raise ProviderError("%s: HTTP %s" % (self.name, e.code))
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            raise ProviderError("%s: %s" % (self.name, e))
+        # Retry only transient server failures and connection timeouts. Four
+        # attempts total with 2/4/8s delays cap the added wait at 14 seconds.
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                if 500 <= e.code <= 599 and attempt < 3:
+                    e.close()
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                raise ProviderError("%s: HTTP %s" % (self.name, e.code))
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                if _is_timeout_error(e) and attempt < 3:
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                raise ProviderError("%s: %s" % (self.name, e))
         try:
             return data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
