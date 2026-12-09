@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 
-from ..providers import ProviderError
+from ..providers import ProviderError, chat_kind
 from .seo import SeoError, _check_public
 
 USER_AGENT = "EnvoyClaw-study/1.0 (+https://github.com/DulalDas/envoyclaw)"
@@ -314,10 +314,11 @@ class Study:
                                    "hash": digest}
                 if u.get("hash") == digest or len(text) < 200:
                     continue
-                reply = self.chain.chat([{"role": "user", "content": PROMPT
-                                          % {"topic": rec["topic"],
-                                             "url": url, "text": text}}],
-                                        max_tokens=500)
+                reply = chat_kind(
+                    self.chain, "study",
+                    [{"role": "user", "content": PROMPT
+                      % {"topic": rec["topic"], "url": url, "text": text}}],
+                    max_tokens=500)
                 bullets = _clean_bullets(reply)
                 if bullets:
                     self._save_notes(k, rec["topic"], url, bullets)

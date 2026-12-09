@@ -38,7 +38,7 @@ import tempfile
 import threading
 import time
 
-from ..providers import ProviderError, parse_json_reply
+from ..providers import ProviderError, chat_kind, parse_json_reply
 
 DEFAULT_REPO = "https://github.com/DulalDas/envoyclaw.git"
 ALLOWED_PREFIXES = ("envoyclaw/", "tests/", "docs/", "skills/")
@@ -281,7 +281,8 @@ class Builder:
         asked, problem = prompt, None
         for attempt in range(FIX_ROUNDS + 1):
             try:
-                reply = self.chain.chat(
+                reply = chat_kind(
+                    self.chain, "build",
                     [{"role": "user", "content": asked}],
                     max_tokens=tokens)
             except ProviderError as e:

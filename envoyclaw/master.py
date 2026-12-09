@@ -23,7 +23,7 @@ from . import selfeval
 from .config import load_config
 from .learn import Learner
 from .ledger import DONE, PENDING, VERIFYING, Ledger
-from .providers import ProviderChain, ProviderError
+from .providers import ProviderChain, ProviderError, chat_kind
 from .verify import run_proof
 
 DECOMPOSE_PROMPT = """You divide a goal into concrete tasks for worker agents.
@@ -57,7 +57,8 @@ class Master:
     def plan(self, goal):
         """Decompose a goal into ledger tasks. Returns task ids."""
         try:
-            reply = self.chain.chat(
+            reply = chat_kind(
+                self.chain, "plan",
                 [{"role": "user", "content": DECOMPOSE_PROMPT % goal}])
             items = self._parse_array(reply)
         except (ProviderError, ValueError, KeyError):

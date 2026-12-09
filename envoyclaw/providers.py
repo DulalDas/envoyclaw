@@ -39,8 +39,11 @@ def _is_timeout_error(error):
 class Provider:
     """One OpenAI-compatible chat endpoint."""
 
-    def __init__(self, name, base_url, model, api_key_env=None, timeout=60):
+    def __init__(self, name, base_url, model, api_key_env=None, timeout=60,
+                 tier=None, daily_limit=None):
         self.name = name
+        self.tier = tier  # "smart" or None (normal chain)
+        self.daily_limit = daily_limit
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key_env = api_key_env
@@ -54,6 +57,8 @@ class Provider:
             model=cfg["model"],
             api_key_env=cfg.get("api_key_env"),
             timeout=cfg.get("timeout", 60),
+            tier="smart" if cfg.get("tier") == "smart" else None,
+            daily_limit=cfg.get("daily_limit") or None,
         )
 
     def chat(self, messages, max_tokens=2048):
@@ -93,11 +98,24 @@ class Provider:
             raise ProviderError("%s: malformed response" % self.name)
 
 
+# Task kinds that may use a "tier": "smart" provider. Everything else
+# (router, answer, general, worker, ...) stays on the normal chain.
+SMART_KINDS = frozenset(("build", "study", "plan"))
+
+
 class ProviderChain:
     """Try providers in order; fall through on failure."""
 
     def __init__(self, providers):
-        self.providers = list(providers)
+        allp = list(providers)
+        smart = [p for p in allp if getattr(p, "tier", None) == "smart"]
+        normal = [p for p in allp if getattr(p, "tier", None) != "smart"]
+        # Only smart providers configured: use them for everything, so
+        # the assistant still works. Otherwise the normal chain is
+        # untouched and smart providers are reserved for SMART_KINDS.
+        self.providers = normal if normal else smart
+        self.smart = smart if normal else []
+        self._smart_calls = {}  # fallback day counter when no stats store
         self.last_used = None
         self.stats = None  # routing.ProviderStats when learning is attached
 
@@ -131,10 +149,55 @@ class ProviderChain:
         except Exception:
             pass
 
+    def _smart_used_today(self, p):
+        if self.stats is not None:
+            try:
+                return self.stats.used_today(p.name)
+            except Exception:
+                pass
+        day = time.strftime("%Y-%m-%d")
+        d, n = self._smart_calls.get(p.name, (day, 0))
+        return n if d == day else 0
+
+    def _smart_over_limit(self, p):
+        limit = getattr(p, "daily_limit", None)
+        return bool(limit) and self._smart_used_today(p) >= limit
+
+    def _smart_order(self):
+        """Smart providers in configured order, minus any that used up
+        their daily_limit or are cooling down after a 429."""
+        out = []
+        for p in self.smart:
+            if self._smart_over_limit(p):
+                continue
+            if self.stats is not None:
+                try:
+                    if self.stats.cooling(p.name):
+                        continue
+                except Exception:
+                    pass
+            out.append(p)
+        return out
+
     def chat(self, messages, max_tokens=2048, kind=None):
         if not self.providers:
             raise ProviderError("no providers configured")
         errors = []
+        if kind in SMART_KINDS:
+            for p in self._smart_order():
+                started = time.time()
+                try:
+                    out = p.chat(messages, max_tokens=max_tokens)
+                except ProviderError as e:
+                    errors.append(str(e))
+                    self._record(p.name, kind, False, started, e)
+                    continue
+                self.last_used = p.name
+                day = time.strftime("%Y-%m-%d")
+                d, n = self._smart_calls.get(p.name, (day, 0))
+                self._smart_calls[p.name] = (day, (n if d == day else 0) + 1)
+                self._record(p.name, kind, True, started)
+                return out
         for p in self._order(kind):
             started = time.time()
             try:
