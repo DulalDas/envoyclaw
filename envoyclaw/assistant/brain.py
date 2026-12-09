@@ -200,6 +200,13 @@ class Brain:
             "build", "build <feature in plain words>: I write the code and "
             "tests, run them, and show you a preview; nothing ships until "
             "you type yes", self._build))
+        from . import secretlink as secretlink_mod
+        self.secrets = secretlink_mod.SecretLinks(
+            self._cfg, notify=lambda t: self._notify(t))
+        self.registry.register(Capability(
+            "secret", "secret <VAR_NAME>: one-time HTTPS link to give me an "
+            "API key or token without typing it in chat",
+            self.secrets.request))
         self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
             "(changes nothing)", lambda a: self.editor.propose(a)))

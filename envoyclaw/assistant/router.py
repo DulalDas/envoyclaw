@@ -57,13 +57,16 @@ ALLOWED = {
     "flow": "browser flows on his configured sites; arg = 'list' or "
             "'run <site> <flow> :: key=value | key=value' (it shows him a "
             "preview and asks before submitting)",
+    "secret": "he wants to GIVE me an API key/token/password: makes a "
+              "one-time HTTPS link he opens to paste it (never in chat); "
+              "arg = the ENV VAR NAME, e.g. GROQ_API_KEY",
     "vps": "his VPS over ssh; arg = '<host> health|status <service>|"
            "logs <service>|disk|cron' or '<host> run <command>' "
            "(changes come back as a preview he must confirm)",
     "cpanel": "his cPanel account; arg = '<site> <Module> <function> "
               "[k=v]' (changes come back as a preview he must confirm)",
 }
-PREVIEW_TOOLS = ("edit", "vps", "cpanel")
+PREVIEW_TOOLS = ("edit", "vps", "cpanel", "secret")
 NEVER_FROM_LANGUAGE = {"vps": ("confirm", "backup"),
                        "cpanel": ("confirm", "backup"),
                        "flow": ("schedule",)}
@@ -107,6 +110,7 @@ Examples:
 "envoyclaw deploy koro" -> gh "deploy envoyclaw"
 "python asyncio niye porashona koro, proti shoptahe" -> study "add python asyncio every 7 days"
 "tumi ekta feature add koro jeta amar site er traffic dollar e dekhabe" -> build "show site traffic estimate in dollars in the morning briefing"
+"amar Groq key ta dibo" -> secret GROQ_API_KEY
 "ki ki shikhecho" -> study "list"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 

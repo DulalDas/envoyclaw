@@ -365,6 +365,11 @@ class Daemon:
                 daemon=True)
             thread.start()
             print("envoyd: webhook on :%d" % port)
+        links = getattr(self.brain, "secrets", None)
+        if links is not None and links.base_url.startswith("https://"):
+            threading.Thread(target=links.serve, daemon=True).start()
+            print("envoyd: secrets link listener on 127.0.0.1:%d"
+                  % links.port)
         if use_telegram:
             self.tg = telegram.TelegramClient()
             self.brain.notifier = self.notify_owners
