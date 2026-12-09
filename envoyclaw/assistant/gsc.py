@@ -40,6 +40,16 @@ def _http(url, data=None, headers=None, timeout=30):
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         # Never echo the request (it carries secrets); status only.
+        if e.code == 400 and url == TOKEN_URL:
+            raise GscError(
+                "Google rejected the Search Console token (expired or "
+                "revoked). If the OAuth app is still in 'Testing' mode "
+                "tokens die after 7 days: publish it to 'In production' "
+                "and make a new token (docs/search-console-setup.md).")
+        if e.code == 403:
+            raise GscError("Google says no access to that property: add "
+                           "the connected account as a user in Search "
+                           "Console.")
         raise GscError("Google API returned HTTP %d" % e.code)
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise GscError("Google API call failed: %s" % type(e).__name__)
