@@ -101,6 +101,11 @@ FOLLOWUP = re.compile(
     r"okay|do it|go|go on|no problem|thik ache|dao|dau|try koro)\b")
 
 
+VOICE_BLOCKED = {"apply", "rollback", "confirm", "backup", "yes", "y",
+                 "haan", "ha", "han", "hya", "ji", "approve", "ok", "okay",
+                 "deploy", "merge", "submit"}
+
+
 class Brain:
     def __init__(self, home, chain=None):
         self.home = home
@@ -684,10 +689,12 @@ class Brain:
             text = media_mod.transcribe(self._cfg, data, mime)
             if not text:
                 return "I could not hear anything in that voice note."
-            if text.lower().lstrip().startswith(("apply", "rollback")):
-                return ("Heard: %s\nChanges to sites or GitHub must be "
-                        "approved by typing the apply command, not by "
-                        "voice." % text[:200])
+            first = (text.lower().split() or [""])[0].strip(".,!?\"'")
+            if first in VOICE_BLOCKED:
+                return ("Heard: %s\nApprovals (apply, rollback, confirm, "
+                        "backup, yes) must be typed, never sent by voice, "
+                        "because a misheard word could change something."
+                        % text[:200])
             return "(heard: %s)\n\n%s" % (text[:300],
                                             self.handle(sender, text))
         return media_mod.describe_image(self._model(), data, mime, caption)

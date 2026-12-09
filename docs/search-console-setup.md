@@ -14,7 +14,12 @@ not connected. Do this once (about 10 minutes):
    account: on the consent page choose Advanced > continue.
 3. Credentials > Create credentials > OAuth client ID > "Desktop app".
    Copy the client id and secret.
-4. On your own computer run:
+4. Phone only? Run from the server in two steps instead:
+   `python3 scripts/gsc_token.py url CLIENT_ID` prints a link; open it on
+   the phone, sign in, and when the page fails to load (expected) copy
+   the full address from the address bar. Then immediately run
+   `python3 scripts/gsc_token.py exchange CLIENT_ID CLIENT_SECRET "<address>"`.
+   With a computer: run
    `python3 scripts/gsc_token.py CLIENT_ID CLIENT_SECRET`
    Sign in with the Google account that owns the properties. It prints
    `ENVOYCLAW_GSC_REFRESH_TOKEN=...`.

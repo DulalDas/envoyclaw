@@ -58,3 +58,15 @@ class GscTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TokenHelperTest(unittest.TestCase):
+    def test_extract_code(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..",
+                                        "scripts"))
+        import gsc_token
+        self.assertEqual(gsc_token.extract_code(
+            "http://127.0.0.1:8765/?code=4%2Fabc&scope=x"), "4/abc")
+        self.assertEqual(gsc_token.extract_code(" 4/abc "), "4/abc")
+        self.assertIn("redirect_uri=http%3A%2F%2F127.0.0.1%3A8765",
+                      gsc_token.auth_url("cid", gsc_token.MANUAL_REDIRECT))

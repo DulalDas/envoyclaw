@@ -27,7 +27,34 @@ class MediaError(IOError):
     pass
 
 
+QA_PROMPT = (
+    "You are reviewing a screenshot of a website or app for visual and "
+    "usability bugs. List only problems you can actually see: overlapping "
+    "or cut-off text, broken or missing images, misaligned or overflowing "
+    "elements, unreadable contrast, error messages, empty areas that "
+    "look like failed loading, layout that looks broken for the apparent "
+    "screen size. For each: what, where on the screen, and a likely fix "
+    "if obvious. If it looks fine, say so. Do not guess at things you "
+    "cannot see. Be concise. Reply in the language the user wrote in")
+QA_WORDS = ("bug", "problem", "issue", "error", "wrong", "broken", "ghalat",
+            "gondogol", "thik", "check", "review", "screenshot", "dekho",
+            "dekh", "look", "bhul", "vul", "layout", "design", "ui")
+
+
+def image_prompt(caption):
+    """A caption that asks about problems gets the bug-spotting prompt;
+    any other question is passed through; no caption means describe."""
+    c = (caption or "").strip()
+    if not c:
+        return ""
+    low = c.lower()
+    if any(w in low for w in QA_WORDS):
+        return QA_PROMPT + ". The user wrote: " + c
+    return c
+
+
 def describe_image(chain, data, mime, question=""):
+    question = image_prompt(question)
     uri = "data:%s;base64,%s" % (mime or "image/jpeg",
                                  base64.b64encode(data).decode())
     q = question.strip() or ("Describe this image. If it contains text, "
