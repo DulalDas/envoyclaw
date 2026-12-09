@@ -23,6 +23,7 @@ Commands the brain understands:
 """
 
 import re
+import threading
 import time
 
 from .. import autopsy, evalsuite, selfeval, suggest, tuning
@@ -52,6 +53,7 @@ from . import converse
 from . import intents as intents_mod
 from . import monitor as monitor_mod
 from . import study as study_mod
+from . import selfbuild as selfbuild_mod
 
 HELP = (
     "Just write normally, in Bangla or English: 'amar site gulor list de',"
@@ -124,6 +126,8 @@ class Brain:
         self._editor = None
         self._browser = None
         self._github = None
+        self._builder = None
+        self._build_thread = None
         self.notifier = None  # fn(text_or_Reply); the daemon sets it
         self.handoff = Handoff(self._notify)
         self.gsc = None  # tests inject a fake; default builds from env
@@ -192,6 +196,10 @@ class Brain:
             "study", "study add <topic> [every N days] | list | show | "
             "now | url | remove: I read up on topics now and then and "
             "keep notes", self._study))
+        self.registry.register(Capability(
+            "build", "build <feature in plain words>: I write the code and "
+            "tests, run them, and show you a preview; nothing ships until "
+            "you type yes", self._build))
         self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
             "(changes nothing)", lambda a: self.editor.propose(a)))
@@ -412,6 +420,10 @@ class Brain:
         if self.handoff.offer(text):  # an answer to a captcha/confirm ask
             return "Got it."
 
+        yes = self._typed_yes(low)
+        if yes is not None:
+            return yes
+
         learned = self._learning_text(low)
         if learned is not None:
             return learned
@@ -486,7 +498,7 @@ class Brain:
                 return cap.handler(arg)
             except (seo_mod.SeoError, gsc_mod.GscError,
                     editor_mod.EditError, browser_mod.BrowserError,
-                    hostadmin_mod.AdminError,
+                    hostadmin_mod.AdminError, selfbuild_mod.BuildError,
                     github_mod.GithubError, media_mod.MediaError) as e:
                 return "%s could not run: %s" % (cap.name, e)
 
@@ -569,7 +581,35 @@ class Brain:
             self._editor = editor_mod.Editor(self.home, self._cfg,
                                              chain=self._model())
             self.github.attach(self._editor)
+            self.builder.attach(self._editor)
         return self._editor
+
+    @property
+    def builder(self):
+        if self._builder is None:
+            self._builder = selfbuild_mod.Builder(
+                self.home, self._cfg, chain=self._model())
+        return self._builder
+
+    def _build(self, arg):
+        """Start the self-build loop in the background; the result (a
+        preview, or why it stopped) is sent when it is ready."""
+        if not arg.strip():
+            return "Usage: build <the feature, in plain words>"
+        if self._build_thread is not None and self._build_thread.is_alive():
+            return "I am already building something; I will tell you when " \
+                   "it is ready."
+
+        def work():
+            try:
+                self._notify(self.builder.build(arg.strip(), self.editor))
+            except Exception as e:
+                self._notify("Build stopped: %s" % type(e).__name__)
+        self._build_thread = threading.Thread(target=work, daemon=True)
+        self._build_thread.start()
+        return ("Kaj shuru korechi (build). Code likhbo, test chalabo, "
+                "tarpor tomake preview dekhabo. Tumi 'yes' na bola porjonto "
+                "kichu push hobe na.")
 
     @property
     def browser(self):
@@ -594,6 +634,23 @@ class Brain:
             self.browser, self._model(), arg,
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
+
+    YES_WORDS = ("yes", "y", "haan", "han", "ha", "hya", "ji", "ok", "okay")
+
+    def _typed_yes(self, low):
+        """A bare typed 'yes' approves the ONE fresh pending build, and
+        nothing else. Voice cannot reach this (handle_media blocks a
+        leading yes/ha/ok), and language is never routed to it."""
+        if low.strip(" .!") not in self.YES_WORDS:
+            return None
+        ids = self.editor.pending_of_kind("build")
+        if len(ids) != 1:
+            return None  # none or ambiguous: fall through to normal chat
+        try:
+            return self.editor.apply(ids[0])
+        except (editor_mod.EditError, selfbuild_mod.BuildError,
+                github_mod.GithubError) as e:
+            return "Could not ship it: %s" % e
 
     def _study(self, arg):
         def search(q):

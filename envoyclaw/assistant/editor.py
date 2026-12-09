@@ -197,6 +197,20 @@ class Editor:
         except EditError:
             return False
 
+    def pending_of_kind(self, kind, max_age=7200):
+        """Ids of fresh pending staged changes of one kind."""
+        out = []
+        for fn in os.listdir(self.dir):
+            if fn.endswith(".json"):
+                try:
+                    r = self._load(fn[:-5])
+                except EditError:
+                    continue
+                if (r.get("kind") == kind and r["status"] == "pending"
+                        and time.time() - r.get("created", 0) < max_age):
+                    out.append(r["id"])
+        return out
+
     def can_rollback(self, eid):
         try:
             return self._load(eid)["status"] == "applied"

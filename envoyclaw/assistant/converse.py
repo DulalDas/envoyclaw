@@ -27,7 +27,8 @@ TOOL_WORDS = re.compile(
     r"ranking|traffic|impressions|clicks|list|status|kaj|task|tasks|job|"
     r"jobs|remind|mone|thik|down|up|cholche|chalu|health|flow|vps|cpanel|"
     r"server|backup|deploy|post|publish|login|signup|form|slow|speed|"
-    r"bug|error|fix|dekhi|dekhao|kor+o|koro|korte|bolo|ki ki)\b")
+    r"bug|error|fix|feature|banao|build|dekhi|dekhao|kor+o|koro|"
+    r"korte|bolo|ki ki)\b")
 DOMAIN = re.compile(r"(?i)\b(?!e\.g|i\.e)[a-z0-9-]+\.[a-z]{2,10}\b(?!\.)")
 SLOW_TOOLS = ("research", "browse", "operate", "shot", "audit", "seo",
               "competitors", "gsc")

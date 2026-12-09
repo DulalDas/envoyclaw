@@ -1,0 +1,232 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from envoyclaw.assistant import selfbuild as sb
+from envoyclaw.assistant.brain import Brain
+from envoyclaw.assistant.editor import Editor
+from envoyclaw.config import save_config
+
+G = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+GOOD_TEST = ("import unittest\nfrom envoyclaw import hello\n\n\n"
+             "class T(unittest.TestCase):\n    def test_x(self):\n"
+             "        self.assertEqual(hello.greet(), 'hi')\n")
+
+
+def git(cwd, *a):
+    subprocess.run(G + list(a), cwd=cwd, check=True, capture_output=True)
+
+
+def make_origin():
+    root = tempfile.mkdtemp()
+    origin = os.path.join(root, "origin.git")
+    seed = os.path.join(root, "seed")
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin],
+                   check=True)
+    os.makedirs(os.path.join(seed, "envoyclaw"))
+    os.makedirs(os.path.join(seed, "tests"))
+    open(os.path.join(seed, "envoyclaw", "__init__.py"), "w").close()
+    open(os.path.join(seed, "tests", "test_base.py"), "w").write(
+        "import unittest\n\n\nclass B(unittest.TestCase):\n"
+        "    def test_b(self):\n        self.assertTrue(True)\n")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=seed,
+                   check=True)
+    git(seed, "add", "-A")
+    git(seed, "commit", "-qm", "seed")
+    git(seed, "remote", "add", "origin", origin)
+    git(seed, "push", "-q", "origin", "main")
+    return origin, seed
+
+
+def files(**kw):
+    return json.dumps({"summary": "adds a greeting",
+                       "files": [{"path": p, "content": c}
+                                 for p, c in kw.values()]})
+
+
+class Chain:
+    """Replies in order: pick-files, then code attempts."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.prompts = []
+
+    def chat(self, messages, **kw):
+        self.prompts.append(messages[-1]["content"])
+        return self.replies.pop(0)
+
+
+PICK = json.dumps({"read": []})
+GOOD = files(a=("envoyclaw/hello.py", "def greet():\n    return 'hi'\n"),
+             b=("tests/test_hello.py", GOOD_TEST))
+BAD = files(a=("envoyclaw/hello.py", "def greet():\n    return 'nope'\n"),
+            b=("tests/test_hello.py", GOOD_TEST))
+
+
+def make_builder(chain):
+    origin, seed = make_origin()
+    home = tempfile.mkdtemp()
+    b = sb.Builder(home, {"selfbuild": {"repo_url": origin}}, chain=chain)
+    ed = Editor(home, {}, chain=None)
+    b.attach(ed)
+    return b, ed, origin, home
+
+
+def origin_log(origin):
+    return subprocess.run(["git", "log", "--oneline", "main"], cwd=origin,
+                          capture_output=True, text=True).stdout
+
+
+class SelfBuildTest(unittest.TestCase):
+    def test_green_build_previews_and_pushes_nothing(self):
+        b, ed, origin, _ = make_builder(Chain(PICK, GOOD))
+        out = b.build("add a greeting", ed)
+        self.assertTrue(out.startswith("PREVIEW only, nothing pushed"), out)
+        self.assertIn("envoyclaw/hello.py", out)
+        self.assertIn("2 passed", out.replace("Tests: 2 passed",
+                                              "2 passed"))
+        self.assertEqual(len(origin_log(origin).splitlines()), 1)
+        self.assertEqual(len(ed.pending_of_kind("build")), 1)
+
+    def test_apply_pushes_then_rollback_reverts(self):
+        b, ed, origin, _ = make_builder(Chain(PICK, GOOD))
+        out = b.build("add a greeting", ed)
+        eid = out.split("Change id ")[1][:8]
+        res = ed.apply(eid)
+        self.assertIn("Pushed", res)
+        self.assertIn("not confirmed the deploy", res)
+        self.assertEqual(len(origin_log(origin).splitlines()), 2)
+        self.assertTrue(ed.can_rollback(eid))
+        self.assertIn("Reverted", ed.rollback(eid))
+        self.assertEqual(len(origin_log(origin).splitlines()), 3)
+
+    def test_red_tests_get_fixed_by_the_model(self):
+        ch = Chain(PICK, BAD, GOOD)
+        b, ed, origin, _ = make_builder(ch)
+        out = b.build("add a greeting", ed)
+        self.assertIn("after 1 fix round", out)
+        self.assertIn("FAILED", ch.prompts[2])  # got the failure output
+
+    def test_never_green_never_deploys(self):
+        b, ed, origin, _ = make_builder(
+            Chain(PICK, BAD, BAD, BAD, BAD))
+        out = b.build("add a greeting", ed)
+        self.assertIn("nothing is committed or deployed", out)
+        self.assertEqual(ed.pending_of_kind("build"), [])
+        self.assertEqual(len(origin_log(origin).splitlines()), 1)
+
+    def test_guardrails(self):
+        for path in ("envoyclaw/safety.py", ".github/workflows/ci.yml",
+                     "scripts/x.py", "../x.py", "envoyclaw/a.exe"):
+            with self.assertRaises(sb.BuildError):
+                sb.check_path(path)
+        self.assertEqual(sb.check_path("tests/test_a.py"), "tests/test_a.py")
+        self.assertTrue(sb.scan_diff("+import requests\n"))
+        self.assertTrue(sb.scan_diff("+import os\n+os.system('x')\n"))
+        self.assertTrue(sb.scan_diff("-VOICE_BLOCKED = {1}\n"))
+        self.assertTrue(sb.scan_diff("-    guard=lambda a: True\n"))
+        self.assertEqual(sb.scan_diff("+import json\n+from . import x\n"),
+                         [])
+
+    def test_missing_tests_or_bad_import_blocked_and_fixed(self):
+        no_tests = files(a=("envoyclaw/hello.py", "x = 1\n"))
+        evil = files(a=("envoyclaw/hello.py", "import requests\n"),
+                     b=("tests/test_hello.py", GOOD_TEST))
+        for first in (no_tests, evil):
+            ch = Chain(PICK, first, GOOD)
+            b, ed, origin, _ = make_builder(ch)
+            out = b.build("add a greeting", ed)
+            self.assertIn("PREVIEW only", out)
+            self.assertTrue("tests" in ch.prompts[2]
+                            or "import" in ch.prompts[2])
+
+    def test_tests_run_without_secrets(self):
+        os.environ["ENVOYCLAW_TEST_SECRET"] = "s3cret-value"
+        try:
+            env = sb.scrubbed_env("/tmp/x")
+            self.assertNotIn("ENVOYCLAW_TEST_SECRET", env)
+            self.assertNotIn("ENVOYCLAW_GITHUB_TOKEN", env)
+        finally:
+            del os.environ["ENVOYCLAW_TEST_SECRET"]
+
+    def test_main_moved_rebases_and_retests(self):
+        b, ed, origin, home = make_builder(Chain(PICK, GOOD))
+        eid = b.build("add a greeting", ed).split("Change id ")[1][:8]
+        other = tempfile.mkdtemp()
+        subprocess.run(["git", "clone", "-q", origin, other], check=True)
+        open(os.path.join(other, "docs.md"), "w").write("x\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "someone else")
+        git(other, "push", "-q", "origin", "main")
+        res = ed.apply(eid)
+        self.assertIn("rebased", res)
+        self.assertEqual(len(origin_log(origin).splitlines()), 3)
+
+    def test_main_moved_conflict_refuses(self):
+        b, ed, origin, home = make_builder(Chain(PICK, GOOD))
+        eid = b.build("add a greeting", ed).split("Change id ")[1][:8]
+        other = tempfile.mkdtemp()
+        subprocess.run(["git", "clone", "-q", origin, other], check=True)
+        open(os.path.join(other, "envoyclaw", "hello.py"), "w").write(
+            "def greet():\n    return 'clash'\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "clash")
+        git(other, "push", "-q", "origin", "main")
+        res = ed.apply(eid)
+        self.assertIn("failed", res)
+        self.assertEqual(len(origin_log(origin).splitlines()), 2)
+
+
+class BrainBuildTest(unittest.TestCase):
+    def make(self, chain):
+        origin, seed = make_origin()
+        home = tempfile.mkdtemp()
+        save_config(home, {"default_mode": "chat",
+                           "selfbuild": {"repo_url": origin}})
+        b = Brain(home, chain=chain)
+        sent = []
+        b.notifier = sent.append
+        return b, sent, origin
+
+    def test_build_then_typed_yes_ships(self):
+        b, sent, origin = self.make(Chain(PICK, GOOD))
+        ack = str(b.handle("o", "build add a greeting"))
+        self.assertIn("Kaj shuru", ack)
+        b._build_thread.join(120)
+        self.assertTrue(str(sent[-1]).startswith("PREVIEW only"))
+        self.assertEqual(len(origin_log(origin).splitlines()), 1)
+        out = str(b.handle("o", "yes"))
+        self.assertIn("Pushed", out)
+        self.assertEqual(len(origin_log(origin).splitlines()), 2)
+
+    def test_yes_without_pending_build_is_not_an_approval(self):
+        b, sent, origin = self.make(Chain("hello"))
+        self.assertNotIn("Pushed", str(b.handle("o", "yes")))
+
+    def test_voice_yes_cannot_approve(self):
+        b, sent, origin = self.make(Chain(PICK, GOOD))
+        b.handle("o", "build add a greeting")
+        b._build_thread.join(120)
+        from envoyclaw.assistant import media as media_mod
+        orig = media_mod.transcribe
+        media_mod.transcribe = lambda cfg, data, mime: "yes"
+        try:
+            out = str(b.handle_media("o", "voice", b"x", "audio/ogg", ""))
+        finally:
+            media_mod.transcribe = orig
+        self.assertIn("must be typed", out)
+        self.assertEqual(len(origin_log(origin).splitlines()), 1)
+
+    def test_language_cannot_route_approval(self):
+        from envoyclaw.assistant import router
+        self.assertNotIn("apply", router.ALLOWED)
+        self.assertIn("build", router.ALLOWED)
+
+
+if __name__ == "__main__":
+    unittest.main()

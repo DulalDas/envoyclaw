@@ -44,6 +44,10 @@ ALLOWED = {
           "'ci <repo>'",
     "edit": "PREVIEW a change to a configured site's file (changes "
             "nothing); arg = '<site> <path> :: <what to change>'",
+    "build": "a NEW FEATURE or code change to EnvoyClaw itself, written "
+             "in plain words; it writes code + tests, runs them and shows "
+             "a preview; nothing ships until he types yes; arg = the "
+             "feature description",
     "study": "topics he wants me to keep reading up on (docs, blogs); "
              "arg = 'add <topic> [every N days]' | 'list' | 'show <topic>' "
              "| 'now <topic>' | 'url <topic> <page>' | 'remove <topic>'",
@@ -102,6 +106,7 @@ Examples:
 "oi last commit ta undo koro (sha abc1234)" -> gh "revert envoyclaw abc1234"
 "envoyclaw deploy koro" -> gh "deploy envoyclaw"
 "python asyncio niye porashona koro, proti shoptahe" -> study "add python asyncio every 7 days"
+"tumi ekta feature add koro jeta amar site er traffic dollar e dekhabe" -> build "show site traffic estimate in dollars in the morning briefing"
 "ki ki shikhecho" -> study "list"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 

@@ -62,3 +62,21 @@ source URL. Defaults: weekly (min 24h, max 30 days), 3 pages per run, one
 fetch per site, 5 s gap, 30 fetches a day, robots.txt obeyed, ETag skip,
 failures back off and pause after 5. `study list|show|now|url|remove`.
 Config `study.notify` (default true) controls the one-line digest.
+
+## Self-build loop (batch 8)
+
+"build <feature>" (or the same in plain words) makes EnvoyClaw write the
+code and tests in a scratch clone (`<home>/selfbuild/work`), run compileall
+and the whole unittest suite with no API keys in the environment, and fix
+its own failures up to 3 times. Red is never committed or pushed. On green
+you get a summary, diff stat and test count, and nothing is public yet. A
+typed `yes` (only when exactly one fresh build is waiting) or
+`apply <id>` pushes it to main, rebasing and re-testing first if main
+moved; the repo's CI then tests again and deploys only when green.
+`rollback <id>` pushes a revert. Never from voice or inferred from
+language. Guardrails: only envoyclaw/, tests/, docs/, skills/; no
+safety.py, editor.py, selfbuild.py or .github/; no non-stdlib imports; no
+removal of approval gates; no shell-out or dynamic exec. Needs
+`ENVOYCLAW_GITHUB_TOKEN` (Contents write) and `git` on the server. Config
+`selfbuild`: repo_url, base_branch, allowed_prefixes, test_cmd. Not a
+sandbox: see the module docstring.
