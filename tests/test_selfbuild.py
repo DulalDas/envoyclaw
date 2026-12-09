@@ -230,3 +230,56 @@ class BrainBuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MalformedOutputTest(unittest.TestCase):
+    def run_case(self, first):
+        ch = Chain(PICK, first, GOOD)
+        b, ed, origin, _ = make_builder(ch)
+        out = b.build("add a greeting", ed)
+        return out, ch, ed, origin
+
+    def test_garbage_recovers_on_retry(self):
+        out, ch, ed, _ = self.run_case("sure! here you go, no json")
+        self.assertTrue(out.startswith("PREVIEW only"), out)
+        self.assertIn("prose, no JSON", ch.prompts[2])
+
+    def test_prose_wrapped_json_is_accepted(self):
+        out, ch, ed, _ = self.run_case(
+            "Here is the {plan}:\n" + GOOD + "\nHope that helps {ok}")
+        self.assertTrue(out.startswith("PREVIEW only"), out)
+
+    def test_prose_wrapped_pick_reply_is_accepted(self):
+        ch = Chain("I will read: " + PICK + " done", GOOD)
+        b, ed, origin, _ = make_builder(ch)
+        self.assertTrue(b.build("add a greeting", ed)
+                        .startswith("PREVIEW only"))
+
+    def test_truncated_json_recovers_on_retry(self):
+        out, ch, ed, _ = self.run_case(GOOD[:len(GOOD) // 2])
+        self.assertTrue(out.startswith("PREVIEW only"), out)
+        self.assertIn("truncated JSON", ch.prompts[2])
+        self.assertIn("shorter", ch.prompts[2])
+
+    def test_bad_pick_reply_recovers(self):
+        ch = Chain("{not json", PICK, GOOD)
+        b, ed, origin, _ = make_builder(ch)
+        self.assertTrue(b.build("add a greeting", ed)
+                        .startswith("PREVIEW only"))
+
+    def test_persistent_failure_stops_cleanly(self):
+        ch = Chain(PICK, "nope", "nope", "nope", "nope")
+        b, ed, origin, _ = make_builder(ch)
+        out = b.build("add a greeting", ed)
+        self.assertIn("Build stopped, nothing changed anywhere", out)
+        self.assertIn("could not be parsed after 4 tries", out)
+        self.assertIn("prose, no JSON", out)
+        self.assertEqual(ed.pending_of_kind("build"), [])
+        self.assertEqual(len(origin_log(origin).splitlines()), 1)
+
+    def test_persistent_truncation_names_the_kind(self):
+        t = GOOD[:len(GOOD) // 2]
+        ch = Chain(PICK, t, t, t, t)
+        b, ed, origin, _ = make_builder(ch)
+        out = b.build("add a greeting", ed)
+        self.assertIn("truncated JSON", out)

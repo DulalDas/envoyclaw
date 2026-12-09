@@ -197,15 +197,69 @@ class Builder:
                 if p.startswith(self.prefixes) and p.endswith(ALLOWED_EXT)]
 
     # -- model steps -------------------------------------------------------
+    @staticmethod
+    def _parse(text):
+        """Parse a model reply into a dict. Returns (data, problem):
+        problem is a short kind ("empty", "prose, no JSON",
+        "truncated JSON", "malformed JSON") when it cannot."""
+        text = (text or "").strip()
+        if not text:
+            return None, "empty reply"
+        try:
+            data = parse_json_reply(text)
+            if isinstance(data, dict):
+                return data, None
+        except ValueError:
+            pass
+        # Prose around JSON (or stray braces in the prose): try to
+        # decode an object starting at each opening brace.
+        dec = json.JSONDecoder()
+        for m in re.finditer(r"\{", text):
+            try:
+                obj, _ = dec.raw_decode(text[m.start():])
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and ("files" in obj or "read" in obj
+                                          or "summary" in obj):
+                return obj, None
+        if "{" not in text:
+            return None, "prose, no JSON"
+        start = text.find("{")
+        try:
+            json.loads(text[start:text.rfind("}") + 1])
+        except ValueError as e:
+            pos = getattr(e, "pos", 0) or 0
+            tail = len(text) - start
+            if text.count("{") > text.count("}") or \
+                    pos >= tail - 5 or "Unterminated" in str(e):
+                return None, "truncated JSON"
+        return None, "malformed JSON"
+
     def _ask(self, prompt, tokens=8192):
         if self.chain is None:
             raise BuildError("no model configured")
-        try:
-            return parse_json_reply(self.chain.chat(
-                [{"role": "user", "content": prompt}], max_tokens=tokens))
-        except (ProviderError, ValueError) as e:
-            raise BuildError("the model did not give usable output (%s)"
-                             % type(e).__name__)
+        asked, problem = prompt, None
+        for attempt in range(FIX_ROUNDS + 1):
+            try:
+                reply = self.chain.chat(
+                    [{"role": "user", "content": asked}],
+                    max_tokens=tokens)
+            except ProviderError as e:
+                raise BuildError("the model did not give usable output "
+                                 "(%s)" % type(e).__name__)
+            data, problem = self._parse(reply)
+            if data is not None:
+                return data
+            # Same repair path as a red test: say what was wrong, ask again.
+            asked = (prompt + "\n\nYour previous reply could not be "
+                     "used: it was %s. Reply again with ONE valid JSON "
+                     "object only, no prose, no code fences%s."
+                     % (problem, ", and keep it shorter (fewer or "
+                        "smaller files) so it is not cut off"
+                        if problem == "truncated JSON" else ""))
+        raise BuildError(
+            "the model's output could not be parsed after %d tries (last "
+            "problem: %s)" % (FIX_ROUNDS + 1, problem))
 
     def pick_files(self, feature, index):
         data = self._ask(
