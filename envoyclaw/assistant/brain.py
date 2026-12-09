@@ -49,8 +49,12 @@ from .captcha import Handoff
 from . import hostadmin as hostadmin_mod
 from . import health as health_mod
 from . import converse
+from . import intents as intents_mod
 
 HELP = (
+    "Just write normally, in Bangla or English: 'amar site gulor list de',"
+    " 'calculatr thik ache?', 'calculatr er seo koro', 'amake 20 minute"
+    " pore ... mone koriye dio'. Commands below are only a fallback.\n\n"
     "EnvoyClaw commands:\n"
     "- research <topic> / look up <topic>\n"
     "- summarize <url>\n"
@@ -147,6 +151,9 @@ class Brain:
             "k=v] | schedule daily HH:MM :: run <site> <flow>: login, "
             "signup, forms, posts, profiles (captchas are handed to you)",
             self._flow))
+        self.registry.register(Capability(
+            "sites", "sites: list the sites and servers I know about",
+            lambda a: self._sites_text()))
         self.registry.register(Capability(
             "health", "health <url>: up, speed, SSL expiry, headers, "
             "robots/sitemap, broken links (read-only)",
@@ -437,6 +444,10 @@ class Brain:
             sched.close()
             return "Job cancelled." if ok else "No job with that id."
 
+        canon = intents_mod.match(text, router_mod.known_sites(self._cfg))
+        if canon and canon.lower() != low:
+            return self._handle_core(sender, canon)
+
         cap, arg = self.registry.route(text)
         if cap is not None:
             if cap.writes and not (cap.guard and cap.guard(arg)):
@@ -555,6 +566,22 @@ class Brain:
             self.browser, self._model(), arg,
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
+
+    def _sites_text(self):
+        cfg = self._cfg
+        lines = ["Sites I know:"]
+        for name, url in router_mod.known_sites(cfg).items():
+            if "." in name and name.startswith(("www",)):
+                continue
+            lines.append("- %s: %s" % (name, url))
+        for label, key in (("Browser login", "browser_sites"),
+                           ("Flows", "flow_sites"),
+                           ("cPanel", "cpanel_sites"),
+                           ("VPS", "vps_hosts")):
+            names = list((cfg.get(key) or {}).keys())
+            if names:
+                lines.append("%s set up for: %s" % (label, ", ".join(names)))
+        return "\n".join(lines)
 
     def _notify(self, text, photo=None):
         if self.notifier is not None:
@@ -691,7 +718,7 @@ class Brain:
         else:
             answer = router_mod.synthesize(
                 chain, text, results,
-                extra=self._hints(text))
+                extra=self._hints(text) + converse.language_hint(text))
             if self._cfg.get("self_eval", True):
                 try:
                     note = selfeval.check(

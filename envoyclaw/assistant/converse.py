@@ -24,7 +24,10 @@ TOOL_WORDS = re.compile(
     r"pull requests?|ci|edit|screenshot|ss|open|browse|visit|website|"
     r"site|page|url|link|generate|fill|click|submit|check|"
     r"dekho|dekhao|khuj|khojo|kholo|chhobi|chobi|"
-    r"ranking|traffic|impressions|clicks)\b")
+    r"ranking|traffic|impressions|clicks|list|status|kaj|task|tasks|job|"
+    r"jobs|remind|mone|thik|down|up|cholche|chalu|health|flow|vps|cpanel|"
+    r"server|backup|deploy|post|publish|login|signup|form|slow|speed|"
+    r"bug|error|fix|dekhi|dekhao|kor+o|koro|korte|bolo|ki ki)\b")
 DOMAIN = re.compile(r"(?i)\b(?!e\.g|i\.e)[a-z0-9-]+\.[a-z]{2,10}\b(?!\.)")
 SLOW_TOOLS = ("research", "browse", "operate", "shot", "audit", "seo",
               "competitors", "gsc")
@@ -37,6 +40,8 @@ BN_WORDS = re.compile(
 
 def needs_tools(text, hist=None, extra_words=()):
     low = (text or "").lower()
+    if len(low.split()) > 12:  # long messages are usually real requests
+        return True
     if re.search(r"https?://", low) or DOMAIN.search(low):
         return True
     if TOOL_WORDS.search(low):

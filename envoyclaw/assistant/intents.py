@@ -1,0 +1,89 @@
+"""Everyday phrases (Banglish or English) mapped straight to the right
+command, with no model call. This is the fast path for the things he asks
+most; anything it does not recognise goes to the model router, so wording
+never has to be exact. Commands stay as a fallback.
+
+Standard library only.
+"""
+
+import re
+
+URL = re.compile(r"(?i)(https?://\S+|\b[a-z0-9-]+\.[a-z]{2,10}\b)")
+SITE_WORD = re.compile(r"(?i)\b(sites?|websites?|site ?gul\w*|saitgul\w*|"
+                       r"website ?gul\w*)\b")
+LIST_WORD = re.compile(r"(?i)\b(list|ki ?ki|koto ?ta|koyta|which|what|"
+                       r"show|dekhao|dekhi|bolo|de|dao|dau|all|sob|"
+                       r"koyta)\b")
+ACTION_WORD = re.compile(r"(?i)\b(seo|audit|check|health|down|up|thik|"
+                         r"cholche|chalu|screenshot|ranking|traffic|"
+                         r"speed|slow)\b")
+STATUS = re.compile(r"(?i)\b(ki obostha|obostha|kemon cholche|"
+                    r"ki hocche|progress|status report|"
+                    r"kaj ki ki hocche)"
+                    r"\b")
+TASKS = re.compile(r"(?i)\b(pending|baki|open|bakita|onging|ongoing)\b.*"
+                   r"\b(kaj|tasks?)\b|\b(kaj|tasks?)\b.*\b(baki|pending|"
+                   r"list|koto|ki ?ki)\b")
+JOBS = re.compile(r"(?i)\b(scheduled|schedule|jobs?|reminders?)\b.*"
+                  r"\b(list|ki ?ki|ache|dekhao|show|koto)\b")
+HELP = re.compile(r"(?i)(ki ki korte paro|ki korte paro|tumi ki ki par|"
+                  r"what can you do|what do you do|help koro|"
+                  r"commands? ki)")
+REMEMBER = re.compile(r"(?i)^\s*(mone rakho|mone rekho|yaad rakho|"
+                      r"note kore rakho|remember that)\s*[:,-]?\s*(.+)$")
+UP = re.compile(r"(?i)\b(thik ache|up ache|down ache|down na|cholche|"
+                r"chalu ache|working|ok ache|live ache|is it up|is it "
+                r"down|is up|is down|up\?|alive)\b|"
+                r"\b(down|up|alive)\s*\??\s*$")
+REMIND_BN = re.compile(
+    r"(?i)(?:amake\s+)?(\d+)\s*(minutes?|mins?|minute|ghonta|ghanta|"
+    r"hours?|hrs?|din|days?)\s*(?:por[eo]?|pore|baad|later)\s+(.+?)\s*"
+    r"(?:ta\s+)?(?:mone koriye (?:dio|dao|dau)|mone koriye|mone "
+    r"korie dio|remind (?:me)?)\s*$")
+UNIT = {"minute": "minutes", "minutes": "minutes", "min": "minutes",
+        "mins": "minutes", "ghonta": "hours", "ghanta": "hours",
+        "hour": "hours", "hours": "hours", "hr": "hours", "hrs": "hours",
+        "din": "days", "day": "days", "days": "days"}
+
+
+def _site_url(low, hints):
+    for name, url in hints.items():
+        if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
+                name.lower()), low):
+            return url
+    return None
+
+
+def match(text, hints=None):
+    """Canonical command text, or None when no everyday phrase fits."""
+    t = (text or "").strip()
+    low = t.lower()
+    words = low.split()
+    if not t or len(words) > 14:
+        return None
+    m = REMEMBER.match(t)
+    if m:
+        return "remember " + m.group(2).strip()
+    m = REMIND_BN.search(t)
+    if m:
+        unit = UNIT.get(m.group(2).lower(), "minutes")
+        return "remind me in %s %s to %s" % (m.group(1), unit,
+                                             m.group(3).strip())
+    if HELP.search(low):
+        return "help"
+    has_url = bool(URL.search(low))
+    site_url = _site_url(low, hints or {})
+    if UP.search(low) and (has_url or site_url):
+        target = URL.search(low).group(0) if has_url else site_url
+        return "health " + target
+    if SITE_WORD.search(low) and LIST_WORD.search(low) \
+            and not has_url and not ACTION_WORD.search(low):
+        return "sites"
+    if len(words) <= 8 and not has_url:
+        if STATUS.search(low):
+            return "status"
+        if TASKS.search(low):
+            return "tasks"
+        if JOBS.search(low):
+            return "jobs"
+    return None

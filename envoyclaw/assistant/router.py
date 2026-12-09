@@ -44,8 +44,22 @@ ALLOWED = {
           "'ci <repo>'",
     "edit": "PREVIEW a change to a configured site's file (changes "
             "nothing); arg = '<site> <path> :: <what to change>'",
+    "health": "is a site up and healthy (status, speed, SSL, broken "
+              "links); arg = URL",
+    "sites": "list the sites and servers I know about; arg = 'all'",
+    "flow": "browser flows on his configured sites; arg = 'list' or "
+            "'run <site> <flow> :: key=value | key=value' (it shows him a "
+            "preview and asks before submitting)",
+    "vps": "his VPS over ssh; arg = '<host> health|status <service>|"
+           "logs <service>|disk|cron' or '<host> run <command>' "
+           "(changes come back as a preview he must confirm)",
+    "cpanel": "his cPanel account; arg = '<site> <Module> <function> "
+              "[k=v]' (changes come back as a preview he must confirm)",
 }
-PREVIEW_TOOLS = ("edit",)
+PREVIEW_TOOLS = ("edit", "vps", "cpanel")
+NEVER_FROM_LANGUAGE = {"vps": ("confirm", "backup"),
+                       "cpanel": ("confirm", "backup"),
+                       "flow": ("schedule",)}
 
 DEFAULT_SITE_HINTS = {
     "captions": "https://captions.site",
@@ -78,6 +92,10 @@ Examples:
 "captions.site e ekta attitude caption generate koro" -> operate "https://captions.site :: generate an attitude caption and return it"
 "calculatr.in e emi calculator e 5 lakh 10%% 3 year dao" -> operate "https://calculatr.in :: open the EMI calculator, enter 500000, 10%%, 3 years, return the result"
 "annapurna trek cost koto" -> research "annapurna base camp trek cost"
+"amar site gulo thik ache?" -> health for each of his sites (up to 3)
+"server er disk bhora na to" -> vps "<host> disk" (his only VPS if one)
+"ei article ta gotrek e post koro" -> flow run <site> post (only if that site has a post flow; else say what is missing)
+"amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 
 Recent chat (context only):
 %(history)s
@@ -126,6 +144,9 @@ def plan(chain, cfg, message, history):
             continue
         tool, arg = st.get("tool"), st.get("arg")
         if tool in ALLOWED and isinstance(arg, str) and arg.strip():
+            first = arg.split()[0].lower()
+            if first in NEVER_FROM_LANGUAGE.get(tool, ()):
+                continue  # approvals are typed by him, never inferred
             steps.append((tool, arg.strip()[:500]))
     return steps
 
