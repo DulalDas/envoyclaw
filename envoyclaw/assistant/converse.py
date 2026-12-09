@@ -1,0 +1,125 @@
+"""Conversation quality: fewer model calls, remembered context, the
+owner's language, and a heads-up while slow work runs.
+
+- needs_tools(): a cheap check that decides whether a message could use
+  a tool. Plain conversation skips the router model call, so a normal
+  chat reply costs ONE model call instead of two.
+- HistoryStore: the last turns per sender, saved to disk (mode 600) so a
+  restart does not make him repeat himself.
+- language_hint(): Bangla script / Banglish / English, matched in the
+  reply.
+- progress_note(): one short line sent before slow tools run.
+
+Standard library only.
+"""
+
+import json
+import os
+import re
+import threading
+
+TOOL_WORDS = re.compile(
+    r"(?i)\b(research|look ?up|search|google|seo|audit|rank(ing|s)?|"
+    r"keywords?|competitors?|gsc|search console|github|repos?|issues?|"
+    r"pull requests?|ci|edit|screenshot|ss|open|browse|visit|website|"
+    r"site|page|url|link|generate|fill|click|submit|check|"
+    r"dekho|dekhao|khuj|khojo|kholo|chhobi|chobi|"
+    r"ranking|traffic|impressions|clicks)\b")
+DOMAIN = re.compile(r"(?i)\b(?!e\.g|i\.e)[a-z0-9-]+\.[a-z]{2,10}\b(?!\.)")
+SLOW_TOOLS = ("research", "browse", "operate", "shot", "audit", "seo",
+              "competitors", "gsc")
+
+BN_WORDS = re.compile(
+    r"(?i)\b(ami|tumi|apni|koro|korbo|korte|kora|ache|nai|ki|keno|kemon|"
+    r"kothay|kobe|bolo|bolo|dao|dau|dekho|lagbe|hobe|hoyeche|achi|"
+    r"ekta|ar|ba|na|ha|hae|thik|valo|bhalo|sob|kaj|bro)\b")
+
+
+def needs_tools(text, hist=None, extra_words=()):
+    low = (text or "").lower()
+    if re.search(r"https?://", low) or DOMAIN.search(low):
+        return True
+    if TOOL_WORDS.search(low):
+        return True
+    for w in extra_words:
+        if w and w.lower() in low:
+            return True
+    return False
+
+
+def language(text):
+    if re.search(r"[\u0980-\u09FF]", text or ""):
+        return "bangla"
+    words = re.findall(r"[a-zA-Z']+", text or "")
+    if words and sum(1 for w in words if BN_WORDS.fullmatch(w)) >= max(
+            1, len(words) // 5):
+        return "banglish"
+    return "english"
+
+
+def language_hint(text):
+    lang = language(text)
+    base = (" Style: lead with the answer, then at most 3 short lines of"
+            " detail. Plain words, no filler or apologies. If the request"
+            " is ambiguous and a wrong guess would cost him something,"
+            " ask ONE short question with 2 or 3 options he can answer"
+            " with a word; otherwise pick the sensible default and do it."
+            " Use the earlier messages to resolve 'it', 'that', 'the"
+            " same'.")
+    if lang == "bangla":
+        return " Reply in Bangla script, simple words." + base
+    if lang == "banglish":
+        return " Reply in Banglish (Bangla in English letters), the way" \
+               " he writes." + base
+    return " Reply in English." + base
+
+
+def progress_note(tools, text):
+    names = ", ".join(sorted(set(tools)))
+    if language(text) in ("bangla", "banglish"):
+        return "Kaj shuru korechi (%s), ektu wait koro." % names
+    return "On it (%s), one moment." % names
+
+
+class HistoryStore:
+    """sender -> list of (role, content), persisted."""
+
+    def __init__(self, home, turns=6, max_chars=600):
+        self.path = os.path.join(home, "chat_history.json")
+        self.turns = turns
+        self.max_chars = max_chars
+        self._lock = threading.Lock()
+        self._d = {}
+        try:
+            with open(self.path) as f:
+                raw = json.load(f)
+            for k, v in raw.items():
+                self._d[k] = [(r, c) for r, c in v]
+        except (OSError, ValueError, TypeError):
+            self._d = {}
+
+    def get(self, sender):
+        return list(self._d.get(sender, []))
+
+    def add(self, sender, user, assistant):
+        with self._lock:
+            h = self._d.setdefault(sender, [])
+            h.append(("user", user[:self.max_chars]))
+            h.append(("assistant", assistant[:self.max_chars]))
+            del h[:-2 * self.turns]
+            self._save()
+
+    def clear(self, sender):
+        with self._lock:
+            self._d.pop(sender, None)
+            self._save()
+
+    def _save(self):
+        try:
+            fd = os.open(self.path + ".tmp",
+                         os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(self._d, f)
+            os.replace(self.path + ".tmp", self.path)
+        except OSError:
+            pass

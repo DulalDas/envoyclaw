@@ -48,6 +48,7 @@ from . import flows as flows_mod
 from .captcha import Handoff
 from . import hostadmin as hostadmin_mod
 from . import health as health_mod
+from . import converse
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -100,7 +101,8 @@ class Brain:
         self.home = home
         self.chain = chain
         self.memory = Memory(home)
-        self._history = {}  # sender -> recent (role, content) pairs
+        self._hist = converse.HistoryStore(home, HISTORY_TURNS)
+        self._recorded = False
         self.learning = LearningStore(home)
         self.suite = evalsuite.Suite(self.learning)
         self.prefs = Prefs(self.learning)
@@ -226,7 +228,14 @@ class Brain:
                     ack = "\n\n(Rule saved [%s]: %s)" % (cid, rule[:160])
                 except Exception:
                     ack = ""
+        self._recorded = False
         reply = self._handle_core(sender, text)
+        if not self._recorded and text and str(reply):
+            low0 = text.lower().split(None, 1)[0] if text.split() else ""
+            quiet = low0 in ("vps", "cpanel", "flow", "login", "apply",
+                             "rollback", "approve", "remember", "recall")
+            self._hist.add(sender, text,
+                           "(done)" if quiet else str(reply)[:300])
         out = Reply(str(reply) + ack, getattr(reply, "photo", None))
         try:
             out.run_id = self.learning.log_run(
@@ -502,9 +511,15 @@ class Brain:
             auto = self._url_intent(text)
             if auto:
                 return auto
-            routed = self._route(sender, text)
-            if routed is not None:
-                return routed
+            hist = self._hist.get(sender)
+            words = list(router_mod.known_sites(self._cfg))
+            if (not self._cfg.get("fast_chat", True)
+                    or converse.needs_tools(text, hist, words)
+                    or (hist and FOLLOWUP.match(text))
+                    or sender in self._pending_q):
+                routed = self._route(sender, text)
+                if routed is not None:
+                    return routed
             return self._chat(sender, text)
         return self._goal(text)
 
@@ -639,12 +654,15 @@ class Brain:
     def _route(self, sender, text):
         """Plain language -> tools -> answer. None means no tool applies
         (or the router failed) and the caller should just chat."""
-        hist = self._history.get(sender, [])
+        hist = self._hist.get(sender)
         if len(text.split()) < 3 and not (hist and FOLLOWUP.match(text)):
             return None
         chain = self._model()
         rcfg = dict(self._cfg, router_hints=tuning.load_hints(self.home))
         steps = router_mod.plan(chain, rcfg, text, hist)
+        slow = [t for t, _ in (steps or []) if t in converse.SLOW_TOOLS]
+        if slow:  # tell him work is under way instead of going silent
+            self._notify(converse.progress_note(slow, text))
         if steps is not None and not steps:
             ask = getattr(steps, "ask", None)
             if ask and not self._fb.get("no_ask"):
@@ -683,9 +701,8 @@ class Brain:
                     answer = selfeval.flag(answer, note)
                 except Exception:
                     pass
-        hist.append(("user", text))
-        hist.append(("assistant", answer[:600]))
-        self._history[sender] = hist[-2 * HISTORY_TURNS:]
+        self._hist.add(sender, text, answer)
+        self._recorded = True
         return Reply(answer, photo) if photo else answer
 
     URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -799,20 +816,20 @@ class Brain:
                 self._cfg.get("providers", []), home=self.home)
             self.chain = chain
         self._fb["model"] = True
-        hist = self._history.setdefault(sender, [])
+        hist = self._hist.get(sender)
         messages = [{"role": "system",
                      "content": SYSTEM_PROMPT + SELF_KNOWLEDGE
-                     + self._hints(text)}]
+                     + converse.language_hint(text) + self._hints(text)}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
         from ..providers import ProviderError
         try:
-            reply = chain.chat(messages)
+            reply = chain.chat(messages, max_tokens=self._cfg.get(
+                "chat_max_tokens", 600))
         except ProviderError as e:
             return "The model could not answer right now: %s" % e
-        hist.append(("user", text))
-        hist.append(("assistant", reply))
-        del hist[:-2 * HISTORY_TURNS]
+        self._hist.add(sender, text, reply)
+        self._recorded = True
         return reply
 
 
