@@ -49,6 +49,8 @@ GATE_TOKENS = ("VOICE_BLOCKED", "NEVER_FROM_LANGUAGE", "check_command",
                "has_pending", "can_rollback", "guard=", "writes=True",
                "is_owner", "enforce_address", "_check_public")
 MAX_FILES, MAX_FILE_BYTES, MAX_READ_FILES = 8, 80000, 8
+LONG_TIMEOUT = 300  # seconds, for a whole-file generation
+
 FIX_ROUNDS = 3
 TEST_TIMEOUT = 600
 APPROVAL_WINDOW = 2 * 3600
@@ -188,6 +190,7 @@ class Builder:
         self.test_cmd = self.cfg.get("test_cmd") or [
             sys.executable, "-m", "unittest", "discover", "-s", "tests"]
         self.lock = threading.Lock()
+        self.progress = None  # fn(stage) while a build runs
         os.makedirs(self.dir, exist_ok=True)
 
     # -- git plumbing ------------------------------------------------------
@@ -409,6 +412,24 @@ class Builder:
         return rc == 0, out, int(m.group(1)) if m else 0
 
     # -- the loop ----------------------------------------------------------
+    def note(self, stage):
+        """Report the real stage to whoever is watching (the brain)."""
+        try:
+            if self.progress:
+                self.progress(stage)
+        except Exception:
+            pass
+
+    def _long_timeout(self):
+        """Self-build generations take minutes: raise the provider timeout
+        instead of failing at the chat default."""
+        for p in (getattr(self.chain, "providers", None) or []):
+            try:
+                p.timeout = max(getattr(p, "timeout", 0) or 0,
+                                LONG_TIMEOUT)
+            except Exception:
+                pass
+
     def build(self, feature, editor):
         """Run the whole loop. Returns the preview text for him, or a
         plain failure message. Never pushes anything."""
@@ -430,11 +451,14 @@ class Builder:
             return "Usage: build <the feature, in plain words>"
         bid = "%s-%s" % (safe_name(feature), time.strftime("%H%M%S"))
         branch = "envoyclaw/feat-" + bid
+        self.note("prepare")
         base = self.prepare(branch)
         index = self.tracked()
         context = self.read_files(self.pick_files(feature, index))
         failure, rounds, summary = None, 0, ""
         while True:
+            self.note("code")
+            self._long_timeout()
             data = self.write_code(feature, context, failure)
             summary = str(data.get("summary", ""))[:400]
             try:
@@ -442,6 +466,7 @@ class Builder:
                 self.git("clean", "-fdq")
                 written_paths = self.apply_files(data)
                 self.guard(written_paths)
+                self.note("test")
                 ok, out, count = self.tests()
             except ReviewError:
                 self.git("reset", "-q", check=False)
@@ -466,6 +491,7 @@ class Builder:
         self.git("commit", "-q", "-m", "EnvoyClaw: " + (summary or feature)[:70])
         head = self.git("rev-parse", "HEAD").strip()
         changed = len(set(written_paths))
+        self.note("preview")
         eid = editor.stage({"kind": "build", "feature": feature,
                             "branch": branch, "base": base, "head": head,
                             "tests": count, "summary": summary})

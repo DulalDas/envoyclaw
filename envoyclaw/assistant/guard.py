@@ -81,6 +81,31 @@ def claims_mutation(reply):
     return claims_done(reply) and bool(MUTATE_RE.search(reply or ""))
 
 
+# Things the health and speed tools do not measure: a reply may only
+# state them when a tool result in this turn says so.
+BROKEN_LINKS = re.compile(
+    r"(?i)(broken\s*links?|link\s*broken|no\s+broken|zero\s+broken|"
+    r"ভাঙা\s*লিংক|লিংক\s*ভাঙা)")
+UNMEASURED = (
+    "এটা কোনো টুলে মাপা হয়নি, তাই নিশ্চিত করে বলছি না। বললে এখনই চেক করে "
+    "দেব।",
+    "No tool measured that, so I can't state it. Say the word and I'll "
+    "check it.")
+
+
+def strip_unmeasured(answer, evidence="", lang="banglish"):
+    """Drop a line that claims something no tool in this turn measured."""
+    text = str(answer or "")
+    if not text or not BROKEN_LINKS.search(text):
+        return answer
+    if evidence and BROKEN_LINKS.search(evidence):
+        return answer
+    kept = [ln for ln in text.splitlines() if not BROKEN_LINKS.search(ln)]
+    out = "\n".join(kept).strip()
+    note = say(lang, *UNMEASURED)
+    return (out + "\n" + note) if out else note
+
+
 def invented_numbers(reply):
     return bool(METRIC_RE.search(reply or ""))
 
@@ -171,6 +196,14 @@ def friendly_error(err, lang="banglish", what=""):
     """One short plain line; never the raw error text."""
     e = str(err or "")
     low = e.lower()
+    m = re.search(r"site '([^']*)' is known \(([^)]*)\)", e)
+    if m:
+        name, url = m.group(1), m.group(2).strip()
+        return say(lang, "'%s' সাইটটা চিনি (%s), কিন্তু ওর ফাইল এডিট করার "
+                   "সেটআপ (backend) করা নেই। config-এর sites-এ যোগ করতে হবে।"
+                   % (name, url),
+                   "I know the site '%s' (%s), but it has no editor backend "
+                   "set up yet; it goes under config sites." % (name, url))
     m = re.search(r"unknown site '([^']*)'\s*\(known:\s*([^)]*)\)", e)
     if m:
         name, known = m.group(1), m.group(2).strip()

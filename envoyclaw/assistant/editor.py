@@ -123,6 +123,12 @@ class CpanelBackend:
             raise EditError("cPanel could not save %s" % path)
 
 
+def _known_sites(cfg):
+    """router.known_sites without a circular import at module load."""
+    from . import router as router_mod
+    return router_mod.known_sites(cfg or {})
+
+
 def backend_for(site_cfg, env=None):
     env = os.environ if env is None else env
     kind = site_cfg.get("backend")
@@ -165,6 +171,7 @@ class Editor:
     def __init__(self, home, config, chain=None, backend_factory=None,
                  url_check=None):
         self.home = home
+        self.cfg = config
         self.sites = config.get("sites", {})
         self.chain = chain
         self.backend_factory = backend_factory or backend_for
@@ -217,12 +224,45 @@ class Editor:
         except EditError:
             return False
 
+    @staticmethod
+    def _bare(value):
+        """'https://www.Loadbro.net/' -> 'loadbro.net'."""
+        v = str(value or "").strip().lower().rstrip("/")
+        v = re.sub(r"^https?://", "", v)
+        return v[4:] if v.startswith("www.") else v
+
     def _site(self, name):
-        key = name.strip().lower()
+        """The configured site for a name the owner typed: its key, its
+        host/domain/url/alias, or a known site whose short name is
+        configured (he writes "loadbro.net", the config says "loadbro")."""
+        key = self._bare(name)
         for k in self.sites:
             if k.lower() == key:
                 return k, self.sites[k]
+        for k, cfg in self.sites.items():
+            for field in ("host", "domain", "url", "site_url", "aliases",
+                          "names"):
+                vals = cfg.get(field)
+                if isinstance(vals, str):
+                    vals = [vals]
+                for v in vals or []:
+                    if self._bare(v) in (key, self._bare(k)) and key:
+                        return k, cfg
+        for hname, hurl in _known_sites(self.cfg).items():
+            if self._bare(hurl) == key or self._bare(hname) == key:
+                for k in self.sites:
+                    if k.lower() == hname.lower():
+                        return k, self.sites[k]
+        for k in self.sites:
+            if self._bare(k) == key:
+                return k, self.sites[k]
         known = ", ".join(self.sites) or "none configured"
+        for hname, hurl in _known_sites(self.cfg).items():
+            if self._bare(hurl) == key or self._bare(hname) == key:
+                raise EditError(
+                    "site '%s' is known (%s) but has no editor backend set "
+                    "up; add it under config sites with a backend"
+                    % (name, hurl))
         raise EditError("unknown site '%s' (known: %s)" % (name, known))
 
     # generic staged changes (other sub-agents reuse preview + apply)

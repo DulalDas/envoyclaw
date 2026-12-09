@@ -73,8 +73,26 @@ def check(chain, request, evidence, answer, use_model=True):
     return "; ".join(notes)
 
 
-def flag(answer, note):
+CAVEAT = {
+    "bangla": "\n\n(এটা পুরোপুরি যাচাই করা যায়নি। ভুল মনে হলে বলো, আবার "
+              "দেখে নেব।)",
+    "english": "\n\n(I could not fully check that. Tell me if it looks "
+               "wrong and I will look again.)",
+}
+
+
+def flag(answer, note, lang=None):
+    """A doubt note is a trigger only: the owner never sees the verifier's
+    English wording, just one short caveat in his language."""
     if not note:
         return answer
-    return "%s\n\n(Not fully sure: %s. Tell me if that is wrong.)" % (
-        answer, note)
+    if lang is None:
+        try:
+            from .assistant import guard
+            lang = guard.language(answer)
+        except Exception:
+            lang = "banglish"
+    caveat = CAVEAT["english"] if lang == "english" else CAVEAT["bangla"]
+    if caveat.strip() in (answer or ""):
+        return answer
+    return answer.rstrip() + caveat

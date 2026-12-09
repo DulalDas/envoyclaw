@@ -182,7 +182,9 @@ class SelfEvalTest(unittest.TestCase):
             lambda p: '{"supported": false, "issue": "claims it was saved"}')])
         note = selfeval.check(chain, "q", "some evidence", "answer")
         self.assertIn("claims it was saved", note)
-        self.assertIn("Not fully sure", selfeval.flag("answer", note))
+        flagged = selfeval.flag("answer", note)
+        self.assertNotIn("Not fully sure", flagged)
+        self.assertIn("যাচাই করা যায়নি", flagged)
 
     def test_model_garbage_is_silent(self):
         chain = ProviderChain([Scripted(lambda p: "lol")])

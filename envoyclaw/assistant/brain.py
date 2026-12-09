@@ -83,7 +83,9 @@ SYSTEM_PROMPT = (
     " repeating his question back. Never ask what to do when you can pick"
     " a sensible default and do it. Ask ONE short question only when you"
     " are truly blocked, and say what you need. Never say you cannot do"
-    " something a tool can do. Do not claim actions you did not do.")
+    " something a tool can do. Do not claim actions you did not do."
+    " Answer only the last message: never answer an earlier question again"
+    " and never open with a line about something from a previous turn.")
 
 SELF_KNOWLEDGE = (
     "\n\nYou are NOT limited to chat. Behind you is a tool layer that"
@@ -142,6 +144,31 @@ def _with_reask(reply, question):
     return out
 
 
+# "tumi bolechile ami yes bolechi, live koro": an approval he thinks he
+# gave. Approvals are typed, so with nothing pending this is answered
+# honestly instead of turning into a site list or an action.
+APPROVAL_CLAIM = re.compile(
+    r"(?i)\b(tumi|apni)\b[^.\n]{0,30}\b(bol(e|ech|echi|echil|echile|"
+    r"lo|len)|approve\w*|permission\w*|yes\s+bole)\b|"
+    r"\bami\b[^.\n]{0,20}\b(yes|ha+n?|approve\w*)\b[^.\n]{0,25}"
+    r"\b(bol(e|echi|echilam|echhilam)|di(yechi|lam)|korechi)\b")
+APPROVAL_ACTION = re.compile(
+    r"(?i)\b(live\s+koro|live\s+kore|apply|deploy|chalu\s+koro|"
+    r"kore\s+dao|koro)\b")
+
+
+BUILD_STATUS_Q = re.compile(
+    r"(?i)\b(koi|kothay|koto\s*somoy|koto\s*khon|kobe\s*(sesh|shesh)|"
+    r"ki\s*hocche|ki\s*hocchhe|ki\s+holo|progress|status|kotota)\b")
+
+BUILD_STAGE_BN = {
+    "prepare": "শুরু করছে",
+    "code": "কোড লিখছে",
+    "test": "পরীক্ষা চালাচ্ছে",
+    "preview": "preview তৈরি করছে",
+}
+
+
 class Brain:
     def __init__(self, home, chain=None):
         self.home = home
@@ -165,7 +192,9 @@ class Brain:
         self._github = None
         self._builder = None
         self._build_thread = None
-        self.notifier = None  # fn(text_or_Reply); the daemon sets it
+        self._notifier = None  # fn(text_or_Reply); the daemon sets it
+        self._pending_notices = []  # said before a notifier existed
+        self._build_state = None  # {"stage": ..., "started": ...}
         self.handoff = Handoff(self._notify)
         self.gsc = None  # tests inject a fake; default builds from env
         self.gscconnect = gscconnect_mod.GscConnect(
@@ -560,6 +589,18 @@ class Brain:
         if yes is not None:
             return yes
 
+        if APPROVAL_CLAIM.search(low) and APPROVAL_ACTION.search(low):
+            ids = self.editor.pending_of_kind("build")
+            if not ids:
+                return guard.say(
+                    lang, "এখন কোনো approval অপেক্ষায় নেই। কী করব, বলো।",
+                    "No approval is waiting right now. What should I do?")
+            return guard.say(
+                lang, "একটা পরিবর্তন approval-এর অপেক্ষায় আছে। live করতে "
+                "চাইলে শুধু 'yes' লিখো।",
+                "One change is waiting for approval. Type 'yes' to make it "
+                "live.")
+
         if low in ("backup confirm", "confirm backup"):
             return self._backup_confirm(sender, lang)
 
@@ -586,6 +627,9 @@ class Brain:
         for prefix in ("task ", "goal "):
             if low.startswith(prefix) and text[len(prefix):].strip():
                 return self._goal(text[len(prefix):].strip())
+
+        if BUILD_STATUS_Q.search(low) and self._build_active():
+            return self.build_status()
 
         if low in ("status", "report"):
             master = Master(self.home, chain=self.chain)
@@ -797,6 +841,39 @@ class Brain:
         except OSError:
             pass
 
+    def _build_stage(self, stage):
+        """The builder reports its real stage here."""
+        self._build_state = {"stage": stage,
+                             "started": (self._build_state or {}).get(
+                                 "started", time.time())}
+
+    def _stage_bn(self):
+        stage = (self._build_state or {}).get("stage")
+        return BUILD_STAGE_BN.get(stage, "চলছে")
+
+    def _build_active(self):
+        if self._build_thread is not None and self._build_thread.is_alive():
+            return True
+        rec = self._load_build()
+        return bool(rec and time.time() - rec.get("ts", 0) < self.BUILD_EXPIRY)
+
+    def build_status(self):
+        """What the build is really doing now, from its own state."""
+        st = self._build_state or {}
+        if self._build_thread is not None and self._build_thread.is_alive():
+            mins = int(max(0, time.time() - st.get("started",
+                                                   time.time())) // 60)
+            return ("Build চলছে, এখন %s। %d মিনিট হয়েছে। শেষ হলে preview "
+                    "দেখাব, তারপর তুমি 'yes' বললে live হবে।"
+                    % (self._stage_bn(), mins))
+        if self._build_active():
+            return ("আগের build টা এখনো শেষ হয়নি (restart-এর পরে আছে)। "
+                    "শুরু হলে জানাব।")
+        return guard.say(self._lang or "banglish",
+                         "এখন কোনো build চলছে না। কী বানাতে হবে বলো।",
+                         "No build is running right now. Tell me what to "
+                         "build.")
+
     def resume_build(self):
         """After a restart: a build that was running was cut off. Resume
         it once automatically; if it was already resumed once, tell him
@@ -811,6 +888,11 @@ class Brain:
             self._clear_build()
             self._notify("আপডেটের জন্য build থেমে গেছে, আবার দাও।")
             return "asked"
+        if rec.get("ts", 0) < rec.get("stopped_notice_ts", 0):
+            # Older than the last time he was told it stopped: not ours
+            # to resume any more.
+            self._clear_build()
+            return None
         self._save_build(rec["request"], attempts=1)
         self._notify("আপডেটের জন্য build থেমে গেছে। একবার আবার শুরু করছি, "
                      "১০ মিনিটের মতো লাগতে পারে।")
@@ -826,16 +908,27 @@ class Brain:
         if policy.refuse(arg):
             return guard.say(self._lang or "banglish", *policy.REFUSAL)
         if self._build_thread is not None and self._build_thread.is_alive():
-            return "আরেকটি কাজ চলছে। শেষ হলে জানাব।"
+            return ("আরেকটি কাজ চলছে: একটা build এখন চলছে (ধাপ: %s)। "
+                    "শেষ হলে জানাব, তারপর নতুনটা দেব।" % self._stage_bn())
+        rec = self._load_build()
+        if rec is not None and not resume \
+                and time.time() - rec.get("ts", 0) < self.BUILD_EXPIRY:
+            return ("আগের build টা এখনো আছে, শেষ হয়নি। ওটা আগে শেষ হতে দাও, "
+                    "তারপর নতুন build দেব।")
         if not resume:
             self._save_build(arg.strip())
 
         def work():
+            self._build_state = {"stage": "prepare", "started": time.time()}
+            self.builder.progress = self._build_stage
             try:
                 self._notify(self.builder.build(arg.strip(), self.editor))
             except Exception:
                 self._notify("কাজটি থেমেছে। কিছু পাঠানো হয়নি। আবার চেষ্টা করো।")
-            self._clear_build()
+            finally:
+                self.builder.progress = None
+                self._build_state = None
+                self._clear_build()
         self._build_thread = threading.Thread(target=work, daemon=True)
         self._build_thread.start()
         return ("কাজ শুরু করেছি। কোড লিখে পরীক্ষা করব, তারপর preview দেব। "
@@ -1008,9 +1101,30 @@ class Brain:
                 lines.append("%s set up for: %s" % (label, ", ".join(names)))
         return "\n".join(lines)
 
+    @property
+    def notifier(self):
+        return self._notifier
+
+    @notifier.setter
+    def notifier(self, fn):
+        self._notifier = fn
+        if fn is None:
+            return
+        queued, self._pending_notices = self._pending_notices, []
+        for item in queued:
+            try:
+                fn(item)
+            except Exception:
+                pass
+
     def _notify(self, text, photo=None):
-        if self.notifier is not None:
-            self.notifier(Reply(text, photo) if photo else text)
+        item = Reply(text, photo) if photo else text
+        if self._notifier is not None:
+            self._notifier(item)
+        else:
+            # A restart can resume a build before the channel is wired:
+            # the message is kept and sent the moment it is.
+            self._pending_notices.append(item)
 
     def _flow(self, arg):
         parts = arg.split(None, 2)
@@ -1161,9 +1275,13 @@ class Brain:
                         chain, text, "\n".join(t for _, _, t, _ in results),
                         answer, use_model=self._cfg.get(
                             "self_eval_model", True))
-                    answer = selfeval.flag(answer, note)
+                    answer = selfeval.flag(answer, note,
+                                           guard.language(text))
                 except Exception:
                     pass
+            answer = guard.strip_unmeasured(
+                answer, "\n".join(t for _, _, t, _ in results),
+                guard.language(text))
         self._hist.add(sender, text, answer)
         self._recorded = True
         return Reply(answer, photo) if photo else answer
@@ -1331,8 +1449,14 @@ class Brain:
                 self._cfg.get("providers", []), home=self.home)
             self.chain = chain
         self._fb["model"] = True
-        hist = self._hist.get(sender)
         lang = guard.language(text)
+        hist = self._hist.get(sender)
+        if len(text.split()) >= 3 and not FOLLOWUP.match(text) \
+                and converse.needs_tools(text):
+            # A fresh task, not a follow-up: earlier turns are my context,
+            # not a second question to answer. Stale answers must not lead
+            # the reply ("Na, ami ajke tomar site backup kori nai").
+            hist = []
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(text) + self._hints(text)
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
@@ -1359,6 +1483,7 @@ class Brain:
         if reply is None:
             return guard.say(lang, *guard.MODEL_DOWN)
         reply = converse.strip_repeat(reply, hist)
+        reply = guard.strip_unmeasured(reply, "", lang)
         if guard.claims_done(reply):
             reply = guard.say(lang, *guard.NOT_DONE)
         elif guard.invented_numbers(reply):

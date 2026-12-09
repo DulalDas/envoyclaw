@@ -144,6 +144,8 @@ def parse_reminder_bn(text, cfg=None, now=None):
                     3600 if unit.startswith(("hour", "hr", "gh")) else DAY)
         rest = (low[:m.start()] + " " + low[m.end():])
         note = _clean_note(rest)
+        if placeholder_note(note):
+            return None, _ASK_SUBJECT[0], None
         run = nowdt + timedelta(seconds=secs)
         return run.timestamp(), note, _when(run)
     day = None
@@ -186,7 +188,33 @@ def parse_reminder_bn(text, cfg=None, now=None):
             base += timedelta(days=1)
         else:
             return None, "Oi somoy to ager. Abar bolo.", None
-    return base.timestamp(), _clean_note(rest), _when(base)
+    note = _clean_note(rest)
+    if placeholder_note(note):
+        return None, _ASK_SUBJECT[0], None
+    return base.timestamp(), note, _when(base)
+
+
+_ASK_SUBJECT = ("কী মনে করিয়ে দেব, সেটা এক লাইনে বলো। সময় ঠিক আছে।",
+                "What should I remind you about? One line is enough.")
+
+# "kono ekta jinish", "kichu ekta", "something": not a subject.
+_PLACEHOLDER = frozenset((
+    "", "kono ekta jinish", "kono ekta jinis", "ekta jinish",
+    "ekta jinis", "kichu ekta", "kono kichu", "kono kaj", "ekta kaj",
+    "kaj", "jinish", "jinis", "something", "anything", "something else",
+    "kono ekta", "ekta", "ta"))
+_FILLER = frozenset(("kono", "ekta", "ek", "kichu", "jinish", "jinis",
+                     "kaj", "ta", "ti", "something", "anything", "a", "the",
+                     "amake", "amader", "please", "plz"))
+
+
+def placeholder_note(note):
+    """True when the reminder has no real subject in it."""
+    n = re.sub(r"[\s,]+", " ", (note or "").lower()).strip()
+    if n in _PLACEHOLDER:
+        return True
+    words = [w for w in n.split() if w not in _FILLER]
+    return not words
 
 
 def _clean_note(rest):
