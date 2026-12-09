@@ -62,9 +62,92 @@ def language(text):
     return "english"
 
 
+TUMI_RULE = (" HARD RULE: address him as 'tumi' (tomar, tomake), never"
+             " 'apni', 'apnar' or 'apnake', in Bangla and Banglish alike."
+             " He calls you 'tumi' too, so be warm and informal like a"
+             " close friend. Small talk, jokes and testing are normal: if"
+             " he is chatting or teasing, reply playfully and briefly like"
+             " a person, do not steer back to a task. Never repeat a"
+             " question you already asked; if he ignored it, drop it.")
+APNI_FIX = ((re.compile(r"\b[Aa]pnar\b"), "tomar"),
+            (re.compile(r"\b[Aa]pnake\b"), "tomake"),
+            (re.compile(r"\b[Aa]pnader\b"), "tomader"),
+            (re.compile(r"\b[Aa]pni\b"), "tumi"),
+            (re.compile(r"\bআপনার\b"), "তোমার"),
+            (re.compile(r"\bআপনাকে\b"), "তোমাকে"),
+            (re.compile(r"\bআপনি\b"), "তুমি"))
+APNI_ASK = re.compile(r"(?i)\bapni\s+bol(o|un)?\s*(ebar|ekhon)?\s*$")
+ADDRESS_FILE = "address_form.txt"
+
+
+def address_form(home):
+    """'tumi' unless he has explicitly asked for 'apni' (durable file)."""
+    try:
+        with open(os.path.join(home, ADDRESS_FILE)) as f:
+            return f.read().strip() or "tumi"
+    except OSError:
+        return "tumi"
+
+
+def set_address_form(home, form):
+    path = os.path.join(home, ADDRESS_FILE)
+    with open(path, "w") as f:
+        f.write(form)
+    os.chmod(path, 0o600)
+
+
+def note_address_request(home, text):
+    """Persist 'always tumi' / 'apni bolo' when he says so."""
+    low = text.lower()
+    if re.search(r"tumi\s+bol|apni\s+bol\w*\s*na|apni\s+bolben?a|"
+                 r"apni\s+bolo\s*na", low):
+        set_address_form(home, "tumi")
+    elif APNI_ASK.search(low):
+        set_address_form(home, "apni")
+
+
+def enforce_address(reply, home):
+    if address_form(home) != "tumi" or type(reply) is not str:
+        return reply
+    for rx, sub in APNI_FIX:
+        reply = rx.sub(sub, reply)
+    return reply
+
+
+def strip_repeat(reply, hist):
+    """Drop a question line the assistant already asked in its last two
+    turns; he ignored it once, so asking again is nagging."""
+    prev = set()
+    for role, c in (hist or [])[-4:]:
+        if role == "assistant":
+            for ln in c.splitlines():
+                if ln.strip().endswith("?"):
+                    prev.add(re.sub(r"\W+", " ", ln.lower()).strip())
+    if not prev or type(reply) is not str:
+        return reply
+    keep = [ln for ln in reply.splitlines()
+            if not (ln.strip().endswith("?") and
+                    re.sub(r"\W+", " ", ln.lower()).strip() in prev)]
+    return "\n".join(keep).strip() or reply
+
+
+STRONG = re.compile(
+    r"(?i)\b(research|seo|audit|rank(ing|s)?|gsc|github|repos?|screenshot|"
+    r"browse|website|sites?|backup|deploy|vps|cpanel|health|flow|login|"
+    r"error|bug|fix|traffic|keywords?|competitors?|calculatr|pixeladjust|"
+    r"gotrek|pnr|wordpress|server|cancel)\b")
+
+
+def is_banter(text):
+    """2-8 words, no domain, no task word: chat, not an answer to a
+    clarifying question."""
+    n = len(text.split())
+    return 2 <= n <= 8 and not DOMAIN.search(text) and not STRONG.search(text)
+
+
 def language_hint(text):
     lang = language(text)
-    base = (" Style: lead with the answer, then at most 3 short lines of"
+    base = TUMI_RULE + (" Style: lead with the answer, then at most 3 short lines of"
             " detail. Plain words, no filler or apologies. If the request"
             " is ambiguous and a wrong guess would cost him something,"
             " ask ONE short question with 2 or 3 options he can answer"

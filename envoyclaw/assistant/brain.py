@@ -205,6 +205,10 @@ class Brain:
     # -- learning wrapper: corrections, ratings, run log ---------------------
 
     def handle(self, sender, text):
+        reply = self._handle_inner(sender, text)
+        return converse.enforce_address(reply, self.home)
+
+    def _handle_inner(self, sender, text):
         """Return the reply for one inbound owner message, and learn
         from it: log the run, turn corrections into standing rules,
         take thumbs ratings."""
@@ -216,7 +220,13 @@ class Brain:
         offer_reply = self._suggestion_answer(text)
         if offer_reply is not None:
             return offer_reply
+        try:
+            converse.note_address_request(self.home, text)
+        except OSError:
+            pass
         asked = self._pending_q.pop(sender, None)
+        if asked and converse.is_banter(text):
+            asked = None  # he is chatting, not answering: drop the question
         if asked and text and time.time() - asked[2] < 600 \
                 and not text.lower().startswith(("cancel", "forget")):
             # He answered my clarifying question: remember it, then do
@@ -253,7 +263,8 @@ class Brain:
                              "rollback", "approve", "remember", "recall")
             self._hist.add(sender, text,
                            "(done)" if quiet else str(reply)[:300])
-        out = Reply(str(reply) + ack, getattr(reply, "photo", None))
+        out = Reply(converse.enforce_address(str(reply) + ack, self.home),
+                    getattr(reply, "photo", None))
         try:
             out.run_id = self.learning.log_run(
                 sender, text, str(reply), self._fb["tools"])
@@ -883,6 +894,7 @@ class Brain:
                 "chat_max_tokens", 600))
         except ProviderError as e:
             return "The model could not answer right now: %s" % e
+        reply = converse.strip_repeat(reply, hist)
         self._hist.add(sender, text, reply)
         self._recorded = True
         return reply
