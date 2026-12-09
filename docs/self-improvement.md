@@ -62,6 +62,25 @@ broken.
   `memory/journal.md`, exact duplicate notes removed, lesson QC. It never
   edits a note you wrote.
 
+## Batch 3: tuning, skills, routing, review
+
+- **Prompt self-tuning.** `tune` drafts up to 3 routing hints from
+  rated-down answers and corrections, tests them on the regression suite
+  (a hint that breaks a passing case is blocked), and shows the exact
+  lines. `approve tuning <id>` applies, `revert tuning` undoes. Never
+  applied without approval.
+- **Auto skills.** Three similar successful tasks become a SKILL.md
+  proposal through the normal proof + `approve proposal <id>` flow.
+- **Smart routing + quota.** Each model call is recorded; the provider
+  that works for this kind of task goes first, one that just hit HTTP 429
+  or its `daily_limit` goes last. `usage` shows today's calls. Set
+  `"daily_limit": N` on a provider in config.json to get the warning.
+- **Weekly review.** One message a week: requests, thumbs, new rules,
+  failures by cause, model health, and what waits for his OK.
+- **Proactive suggestions.** A request repeated on 3+ days at a daily or
+  weekly rhythm is offered as a scheduled job, once. Only "yes" creates it;
+  "no" is permanent for that habit.
+
 ## What it does NOT do
 
 - **It does not change its own goals.** The owner sets tasks. The

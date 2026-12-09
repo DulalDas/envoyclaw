@@ -24,7 +24,7 @@ Standard library only.
 
 import json
 
-from ..providers import ProviderError, parse_json_reply
+from ..providers import ProviderError, chat_kind, parse_json_reply
 
 # tool -> short description shown to the router model
 ALLOWED = {
@@ -68,6 +68,7 @@ Tools:
 %(tools)s
 
 His sites (use these URLs when he names a site): %(sites)s
+%(hints)s
 
 Examples:
 "calculatr er seo koro" -> audit https://calculatr.in, then gsc "opportunities calculatr", then seo for its main topic
@@ -107,10 +108,13 @@ def plan(chain, cfg, message, history):
     prompt = ROUTER_PROMPT % {
         "tools": "\n".join("- %s: %s" % (k, v) for k, v in ALLOWED.items()),
         "sites": json.dumps(known_sites(cfg)),
-        "history": hist, "message": message[:1500]}
+        "history": hist, "message": message[:1500],
+        "hints": ("Learned routing hints (from his feedback, follow them):\n"
+                  + cfg["router_hints"]) if cfg.get("router_hints") else ""}
     try:
-        data = parse_json_reply(chain.chat(
-            [{"role": "user", "content": prompt}], max_tokens=300))
+        data = parse_json_reply(chat_kind(
+            chain, "router", [{"role": "user", "content": prompt}],
+            max_tokens=300))
     except (ProviderError, ValueError):
         return None
     steps = Steps()
@@ -167,8 +171,9 @@ def synthesize(chain, message, results, extra=""):
     blob = "\n\n".join("## %s %s\n%s" % (t, a, txt[:3000])
                        for t, a, txt, _ in results)
     try:
-        return chain.chat([{"role": "user", "content": SYNTH_PROMPT % {
-            "message": message[:1500], "results": blob} + extra}],
+        return chat_kind(chain, "answer", [{
+            "role": "user", "content": SYNTH_PROMPT % {
+                "message": message[:1500], "results": blob} + extra}],
             max_tokens=900)
     except ProviderError:
         return blob  # still useful: raw tool output beats nothing

@@ -22,7 +22,8 @@ from .config import load_config
 from .learn import Learner
 from .ledger import Ledger
 from .prefs import Prefs
-from .providers import ProviderChain, ProviderError, parse_json_reply
+from .providers import (ProviderChain, ProviderError, chat_kind,
+                        parse_json_reply)
 from .safety import check_command
 
 PLAN_PROMPT = """You are a worker agent. You receive one task and must complete it
@@ -87,7 +88,8 @@ def run_task(home, task_id, chain=None):
     os.makedirs(workspace, exist_ok=True)
 
     if chain is None:
-        chain = ProviderChain.from_config(load_config(home).get("providers", []))
+        chain = ProviderChain.from_config(
+            load_config(home).get("providers", []), home=home)
     extra = ""
     learner = None
     try:
@@ -103,7 +105,7 @@ def run_task(home, task_id, chain=None):
     except Exception:
         extra = ""  # learning is a bonus, never a blocker
     try:
-        reply = chain.chat([
+        reply = chat_kind(chain, "worker", [
             {"role": "user",
              "content": PLAN_PROMPT % (task["title"], task["instructions"],
                                        extra)}])

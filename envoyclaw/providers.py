@@ -18,6 +18,7 @@ Standard library only: HTTP via urllib.
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -78,22 +79,52 @@ class ProviderChain:
     def __init__(self, providers):
         self.providers = list(providers)
         self.last_used = None
+        self.stats = None  # routing.ProviderStats when learning is attached
 
     @classmethod
-    def from_config(cls, cfg_list):
-        return cls([Provider.from_config(c) for c in cfg_list])
+    def from_config(cls, cfg_list, home=None):
+        chain = cls([Provider.from_config(c) for c in cfg_list])
+        if home:
+            try:
+                from . import routing
+                routing.attach(chain, home, cfg_list)
+            except Exception:
+                chain.stats = None  # routing is a bonus, never a blocker
+        return chain
 
-    def chat(self, messages, max_tokens=2048):
+    def _order(self, kind):
+        if self.stats is None:
+            return self.providers
+        try:
+            return self.stats.rank(self.providers, kind)
+        except Exception:
+            return self.providers
+
+    def _record(self, name, kind, ok, started, err=None):
+        if self.stats is None:
+            return
+        try:
+            from .routing import code_of
+            self.stats.record(name, kind, ok,
+                              int((time.time() - started) * 1000),
+                              code_of(err) if err else None)
+        except Exception:
+            pass
+
+    def chat(self, messages, max_tokens=2048, kind=None):
         if not self.providers:
             raise ProviderError("no providers configured")
         errors = []
-        for p in self.providers:
+        for p in self._order(kind):
+            started = time.time()
             try:
                 out = p.chat(messages, max_tokens=max_tokens)
                 self.last_used = p.name
+                self._record(p.name, kind, True, started)
                 return out
             except ProviderError as e:
                 errors.append(str(e))
+                self._record(p.name, kind, False, started, e)
         raise ProviderError("all providers failed: " + "; ".join(errors))
 
 
@@ -109,3 +140,11 @@ def parse_json_reply(text):
     if start == -1 or end == -1 or end <= start:
         raise ValueError("no JSON object in reply")
     return json.loads(text[start:end + 1])
+
+
+def chat_kind(chain, kind, messages, max_tokens=2048):
+    """chain.chat tagged with a task kind for routing stats. Works with
+    any chain-like object: the tag is only passed to a real ProviderChain."""
+    if isinstance(chain, ProviderChain):
+        return chain.chat(messages, max_tokens=max_tokens, kind=kind)
+    return chain.chat(messages, max_tokens=max_tokens)

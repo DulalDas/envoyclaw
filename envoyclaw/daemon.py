@@ -20,8 +20,9 @@ import time
 
 from .assistant.brain import Brain, is_owner
 from .channels import telegram, webhook, whatsapp
-from . import consolidate
+from . import autoskill, consolidate, review, suggest
 from .config import load_config
+from .learn import Learner
 from .master import Master
 from .scheduler import Scheduler
 
@@ -172,6 +173,55 @@ class Daemon:
             print("[lesson qc error: %s]" % type(e).__name__)
             return None
 
+    def _periodic(self, now=None):
+        """Weekly review, quota warnings, habit suggestions, auto skills.
+        Each is rate-limited by a stamp file; none can raise."""
+        now = now or time.time()
+        learning = self.brain.learning
+        try:
+            if review.due(self.home, now):
+                review.mark(self.home, now)
+                chain = self.brain._model_or_none()
+                learner = Learner(self.home, chain=chain)
+                try:
+                    if learning.rating_stats()["down"] >= 3 and chain:
+                        from . import tuning
+                        tuning.propose(self.home, learning, self.brain.suite,
+                                       chain, self.config)
+                    master = Master(self.home, chain=chain)
+                    try:
+                        autoskill.scan(self.home, master.ledger, learner,
+                                       chain)
+                    finally:
+                        master.close()
+                except Exception as e:
+                    print("[weekly prep error: %s]" % type(e).__name__)
+                self.notify_owners(review.build(self.home, learning, learner,
+                                                now))
+        except Exception as e:
+            print("[weekly review error: %s]" % type(e).__name__)
+        try:
+            stats = getattr(self.brain._model_or_none(), "stats", None)
+            if stats is not None:
+                stamp = os.path.join(self.home, "quota_warned.ts")
+                today = time.strftime("%Y-%m-%d", time.localtime(now))
+                warned = open(stamp).read() if os.path.exists(stamp) else ""
+                if warned != today:
+                    for name, used, limit in stats.warnings(now=now):
+                        self.notify_owners(
+                            "Model quota: %s used %d of %d calls today."
+                            % (name, used, limit))
+                        with open(stamp, "w") as f:
+                            f.write(today)
+        except Exception as e:
+            print("[quota warn error: %s]" % type(e).__name__)
+        try:
+            offer = suggest.next_offer(learning, now)
+            if offer:
+                self.notify_owners(offer["text"])
+        except Exception as e:
+            print("[suggest error: %s]" % type(e).__name__)
+
     def tick(self, now=None):
         master = Master(self.home, chain=self.brain.chain)
         try:
@@ -179,6 +229,7 @@ class Daemon:
         finally:
             master.close()
         self._daily_qc(now)
+        self._periodic(now)
         sched = Scheduler(self.home)
         due = sched.due(now)
         sched.close()
@@ -186,6 +237,14 @@ class Daemon:
             prompt = job["prompt"]
             if prompt.startswith("REMINDER:"):
                 self.notify_owners(prompt)
+            elif prompt.startswith("RUN:"):
+                # A habit he approved ("yes" to a suggestion): run it
+                # through the brain and send him the answer.
+                try:
+                    out = self.brain.handle("scheduled", prompt[4:].strip())
+                except Exception as e:
+                    out = "Scheduled run failed: %s" % e
+                self.notify_owners(str(out))
             else:
                 master = Master(self.home, chain=self.brain.chain)
                 try:

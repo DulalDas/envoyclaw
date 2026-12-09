@@ -25,7 +25,7 @@ Commands the brain understands:
 import re
 import time
 
-from .. import autopsy, evalsuite, selfeval
+from .. import autopsy, evalsuite, selfeval, suggest, tuning
 from ..config import load_config
 from ..learn import Learner
 from ..learning import LearningStore, looks_like_correction
@@ -166,6 +166,9 @@ class Brain:
         pending = self._pending.pop(sender, None)
         if pending and text:
             return self._save_correction(sender, pending, text)
+        offer_reply = self._suggestion_answer(text)
+        if offer_reply is not None:
+            return offer_reply
         asked = self._pending_q.pop(sender, None)
         if asked and text and time.time() - asked[2] < 600 \
                 and not text.lower().startswith(("cancel", "forget")):
@@ -205,6 +208,42 @@ class Brain:
             out.run_id = None
             out.ask_feedback = False
         return out
+
+    def _suggestion_answer(self, text):
+        if len(text) > 40:
+            return None
+        sched = Scheduler(self.home)
+        try:
+            return suggest.answer(self.learning, sched, text)
+        finally:
+            sched.close()
+
+    def _tuning_text(self, low):
+        if low == "tune":
+            chain = self._model_or_none()
+            meta = tuning.propose(self.home, self.learning, self.suite,
+                                  chain, self._cfg) if chain else None
+            return tuning.format_proposal(meta) if meta else \
+                "Nothing to tune yet: no rated-down answers or corrections."
+        if low == "tuning":
+            ps = tuning.proposals(self.home)
+            hints = tuning.load_hints(self.home)
+            out = ["%s  %s  +%d line(s)" % (p["id"], p["status"],
+                                          len(p["added"])) for p in ps[-8:]]
+            out.append("Active hints:\n" + hints if hints
+                       else "No active hints.")
+            return "\n".join(out)
+        if low.startswith("approve tuning "):
+            ok, why = tuning.apply(self.home, low.split()[-1],
+                                   owner_approved=True)
+            return "Tuning applied." if ok else "Not applied: " + why
+        if low.startswith("reject tuning "):
+            return "Rejected." if tuning.reject(
+                self.home, low.split()[-1]) else "No such open proposal."
+        if low == "revert tuning":
+            return "Reverted." if tuning.revert(self.home) else \
+                "Nothing to revert."
+        return None
 
     def _hints(self, text):
         return self.learning.rules_block(text) + self.prefs.block()
@@ -259,6 +298,16 @@ class Brain:
                         len(self.learning.rules()),
                         len(self.learning.lessons()), st["up"], st["down"],
                         st["runs"], len(self.suite.cases(1000))))
+        t = self._tuning_text(low)
+        if t is not None:
+            return t
+        if low in ("usage", "quota"):
+            from .. import routing
+            stats = getattr(self._model_or_none(), "stats", None)
+            if stats is None:
+                return "No model usage recorded yet."
+            names = [p.name for p in self._model().providers]
+            return routing.format_usage(stats.usage(names))
         if low == "profile":
             ps = self.prefs.list()
             return "\n".join("%s  %s" % (p["id"], p["value"][:120])
@@ -482,7 +531,7 @@ class Brain:
         if self.chain is None:
             from ..providers import ProviderChain
             self.chain = ProviderChain.from_config(
-                self._cfg.get("providers", []))
+                self._cfg.get("providers", []), home=self.home)
         return self.chain
 
     def _route(self, sender, text):
@@ -492,14 +541,15 @@ class Brain:
         if len(text.split()) < 3 and not (hist and FOLLOWUP.match(text)):
             return None
         chain = self._model()
-        steps = router_mod.plan(chain, self._cfg, text, hist)
+        rcfg = dict(self._cfg, router_hints=tuning.load_hints(self.home))
+        steps = router_mod.plan(chain, rcfg, text, hist)
         if steps is not None and not steps:
             ask = getattr(steps, "ask", None)
             if ask and not self._fb.get("no_ask"):
                 known = self.prefs.known_answer(ask)
                 if known:
                     steps = router_mod.plan(
-                        chain, self._cfg, "%s (%s)" % (text, known), hist)
+                        chain, rcfg, "%s (%s)" % (text, known), hist)
                 else:
                     self._pending_q[sender] = (text, ask, time.time())
                     self._fb["model"] = False
@@ -644,7 +694,7 @@ class Brain:
         if chain is None:
             from ..providers import ProviderChain
             chain = ProviderChain.from_config(
-                self._cfg.get("providers", []))
+                self._cfg.get("providers", []), home=self.home)
             self.chain = chain
         self._fb["model"] = True
         hist = self._history.setdefault(sender, [])

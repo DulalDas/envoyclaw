@@ -41,7 +41,8 @@ class Master:
         self.ledger = Ledger(os.path.join(home, "ledger.db"))
         self.config = load_config(home)
         if chain is None:
-            chain = ProviderChain.from_config(self.config.get("providers", []))
+            chain = ProviderChain.from_config(self.config.get("providers", []),
+                                         home=home)
         self.chain = chain
 
     def close(self):
