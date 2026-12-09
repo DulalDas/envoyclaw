@@ -94,7 +94,11 @@ class Provider:
                 break
             except urllib.error.HTTPError as e:
                 if 500 <= e.code <= 599 and attempt < 3:
-                    e.close()
+                    if getattr(e, "fp", None) is not None:
+                        # 3.9's HTTPError built without a body never
+                        # initialised its file wrapper, so close() raises
+                        # AttributeError there. Only close a real body.
+                        e.close()
                     time.sleep(2 ** (attempt + 1))
                     continue
                 raise ProviderError("%s: HTTP %s" % (self.name, e.code))
