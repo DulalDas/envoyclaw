@@ -58,6 +58,7 @@ from . import guard
 from . import intents as intents_mod
 from . import policy
 from . import questions
+from . import bn as bn_mod
 from . import secretscan
 from . import monitor as monitor_mod
 from . import study as study_mod
@@ -1482,21 +1483,21 @@ class Brain:
         if sub == "sites":
             return ("Search Console properties:\n" +
                     "\n".join("- " + s for s in known)) if known else \
-                "No properties visible to this Google account."
+                bn_mod.sc_no_properties()
         if sub not in ("queries", "pages", "opportunities") or len(parts) < 2:
-            return "Usage: gsc sites | gsc queries|pages|opportunities <site>"
+            return bn_mod.sc_usage()
         site = gsc_mod.resolve_site(known, parts[1])
         if not site:
-            return "No property matches '%s'. Try 'gsc sites'." % parts[1]
+            return bn_mod.sc_no_match(parts[1])
         dim = "page" if sub == "pages" else "query"
         rows = g.query(site, dimensions=(dim,))
         if sub == "opportunities":
             return gsc_mod.format_rows(
                 site, gsc_mod.opportunities(rows),
-                "Near-page-one queries (pos 4-20)")
+                bn_mod.opportunity_title())
         rows.sort(key=lambda r: -r["clicks"] if r["clicks"] else
                   -r["impressions"] / 1000.0)
-        return gsc_mod.format_rows(site, rows, "Top " + dim + "s")
+        return gsc_mod.format_rows(site, rows, bn_mod.top_title(dim))
 
     def _goal(self, text):
         """A goal for the master to plan and dispatch."""

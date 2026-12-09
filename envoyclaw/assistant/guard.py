@@ -275,6 +275,11 @@ def friendly_error(err, lang="banglish", what=""):
                "That didn't work: %s. Please try again in a bit." % why_en)
 
 
+def why_bn(err):
+    """A short Bengali reason for a failed call, for other modules."""
+    return _why(str(err or "").lower())[0]
+
+
 def _why(low):
     """A coarse, honest reason for a failed tool call, in both languages."""
     if re.search(r"http 5\d\d|server error", low):

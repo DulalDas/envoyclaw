@@ -20,7 +20,7 @@ import os
 import time
 import urllib.parse
 
-from . import health
+from . import bn, guard, health
 
 HISTORY = 400  # checks kept per site
 FAIL_RETRY_SECONDS = 20
@@ -37,12 +37,8 @@ def _clock(ts, offset_min):
 
 
 def _dur(secs):
-    secs = int(secs)
-    if secs < 90:
-        return "%ds" % secs
-    if secs < 5400:
-        return "%d min" % (secs // 60)
-    return "%.1f h" % (secs / 3600.0)
+    """Kept for callers; the words come from bn."""
+    return bn.duration(secs)
 
 
 class Monitor:
@@ -115,13 +111,13 @@ class Monitor:
             url = "https://" + url
         host = urllib.parse.urlparse(url).netloc
         if not host or "." not in host:
-            return "That does not look like a site address."
+            return bn.not_a_site()
         if url in self.state["removed"]:
             self.state["removed"].remove(url)
         if url not in self.state["extra"]:
             self.state["extra"].append(url)
         self.save()
-        return "Now watching %s." % host
+        return bn.now_watching(host)
 
     def remove(self, url):
         host = urllib.parse.urlparse(
@@ -133,20 +129,20 @@ class Monitor:
                 else:
                     self.state["removed"].append(u)
                 self.save()
-                return "Stopped watching %s." % host
-        return "I was not watching %s." % host
+                return bn.stopped_watching(host)
+        return bn.was_not_watching(host)
 
     # -- one check
     def _probe(self, url):
         st, hdr, _, secs = self.fetch(url)
         if st == 0:
-            return False, "no response", secs, st
+            return False, bn.no_response(), secs, st
         if st >= 500:
-            return False, "server error %d" % st, secs, st
+            return False, bn.server_error(st), secs, st
         if st == 404:
-            return False, "homepage returns 404", secs, st
+            return False, bn.homepage_404(), secs, st
         # 401/403/429 can be bot-blocking, not an outage: not an alarm
-        return True, "ok (%d)" % st, secs, st
+        return True, bn.ok(st), secs, st
 
     def check_site(self, name, url):
         """Returns (ok, reason, seconds). Confirms a failure once."""
@@ -155,7 +151,7 @@ class Monitor:
             self.sleep(FAIL_RETRY_SECONDS)
             ok2, why2, secs2, _ = self._probe(url)
             if ok2:
-                return True, "recovered on retry", secs2
+                return True, bn.recovered(), secs2
             return False, why2, secs2
         return True, why, secs
 
@@ -173,17 +169,17 @@ class Monitor:
             if not ok and s["up"]:
                 s["up"], s["since"], s["last_alert"] = False, ts, ts
                 s["why"] = why
-                alerts.append("DOWN: %s (%s) %s. First failed %s IST." % (
-                    name, url, why, _clock(ts, self.tz)))
+                alerts.append(bn.alert_down(name, url, why,
+                                            _clock(ts, self.tz)))
             elif not ok and ts - s["last_alert"] >= REMIND_EVERY:
                 s["last_alert"] = ts
-                alerts.append("STILL DOWN: %s (%s) %s, down for %s." % (
+                alerts.append(bn.alert_still_down(
                     name, url, why, _dur(ts - s["since"])))
             elif ok and not s["up"]:
                 down_for = ts - s["since"]
                 s["up"], s["since"] = True, ts
-                alerts.append("BACK UP: %s (%s) after %s." % (
-                    name, url, _dur(down_for)))
+                alerts.append(bn.alert_back_up(name, url,
+                                               _dur(down_for)))
             if ok and url.startswith("https://") and \
                     s.get("ssl_day") != _day(ts, self.tz):
                 s["ssl_day"] = _day(ts, self.tz)
@@ -191,8 +187,7 @@ class Monitor:
                 days, _ = self.cert(host)
                 s["ssl_days"] = days
                 if days is not None and days < SSL_WARN_DAYS:
-                    alerts.append("SSL: certificate for %s expires in %d "
-                                  "days." % (name, days))
+                    alerts.append(bn.alert_ssl(name, days))
         self.state["last_check"] = ts
         self.save()
         return alerts
@@ -216,32 +211,29 @@ class Monitor:
         ts = self.now()
         if fresh:
             self.check_all()
-        lines = ["Morning briefing, %s IST" % _day(ts, self.tz)]
+        lines = [bn.briefing_title(_day(ts, self.tz))]
         problems = 0
         for name, url in self.sites():
             s = self.state["sites"].get(url)
             if not s or not s["history"]:
-                lines.append("- %s: no checks yet" % name)
+                lines.append(bn.site_no_checks(name))
                 continue
             pct, avg, bad = self._uptime(s, ts - 86400)
             last = s["history"][-1]
-            status = "UP" if s["up"] else "DOWN since %s" % _dur(
-                ts - s["since"])
+            status = bn.up_word() if s["up"] else bn.site_down_since(
+                _dur(ts - s["since"]))
             if not s["up"]:
                 problems += 1
             extra = ""
             if s.get("ssl_days") is not None and s["ssl_days"] < 30:
-                extra = ", SSL %d days left" % s["ssl_days"]
-            lines.append("- %s: %s, %.2fs now, 24h uptime %.1f%% (%d failed "
-                         "check%s), avg %.2fs%s" % (
-                             name, status, last[2], pct if pct is not None
-                             else 0.0, bad, "" if bad == 1 else "s",
-                             avg or 0.0, extra))
+                extra = bn.ssl_left(s["ssl_days"])
+            lines.append(bn.site_line(
+                name, status, last[2], pct if pct is not None else 0.0,
+                bad, avg or 0.0, extra))
         lines += self._search_console()
-        lines.append("Visitors: no analytics source is connected, so I "
-                     "have no visitor numbers.")
-        lines.append("All sites healthy." if not problems else
-                     "%d site(s) need attention." % problems)
+        lines.append(bn.visitors_unknown())
+        lines.append(bn.all_healthy() if not problems
+                     else bn.need_attention(problems))
         return "\n".join(lines)
 
     def _search_console(self):
@@ -249,14 +241,13 @@ class Monitor:
         if g is None:
             from . import gsc as gsc_mod
             if not gsc_mod.configured():
-                return ["Search Console: not connected (see "
-                        "docs/search-console-setup.md)."]
+                return [bn.sc_not_connected()]
             g = gsc_mod.Gsc()
         out = []
         try:
             known = g.sites()
         except IOError as e:
-            return ["Search Console: could not read (%s)." % e]
+            return [bn.sc_could_not_read(guard.why_bn(e))]
         from . import gsc as gsc_mod
         for name, url in self.sites():
             site = gsc_mod.resolve_site(known, name) or \
@@ -270,19 +261,16 @@ class Monitor:
             except IOError:
                 continue
             if not rows:
-                out.append("- %s: no search data in the last 7 days" % name)
+                out.append(bn.sc_no_data(name))
                 continue
             clicks = sum(r["clicks"] for r in rows)
             imps = sum(r["impressions"] for r in rows)
             top = sorted(rows, key=lambda r: -r["clicks"])[:3]
-            out.append("- %s (7 days, top queries only): %d clicks, %d "
-                       "impressions; top: %s" % (
-                           name, clicks, imps, "; ".join(
+            out.append(bn.sc_line(name, clicks, imps, "; ".join(
                                "%s (%d)" % (r["keys"][0] if "keys" in r
                                             else r.get("query", "?"),
                                             r["clicks"]) for r in top)))
-        return ["Search Console:"] + out if out else \
-            ["Search Console: connected, no matching properties."]
+        return [bn.sc_header()] + out if out else [bn.sc_no_property()]
 
     def briefing_due(self):
         hh, _, mm = str(self.mcfg.get("briefing_time", "08:00")).partition(
@@ -298,14 +286,13 @@ class Monitor:
         self.save()
 
     def status(self):
-        lines = ["Watching %d sites:" % len(self.sites())]
+        lines = [bn.watching(len(self.sites()))]
         for name, url in self.sites():
             s = self.state["sites"].get(url)
             if not s or not s["history"]:
-                lines.append("- %s: not checked yet" % name)
+                lines.append(bn.status_not_checked(name))
                 continue
             last = s["history"][-1]
-            lines.append("- %s: %s (%.2fs, checked %s ago)" % (
-                name, "UP" if s["up"] else "DOWN", last[2],
-                _dur(self.now() - last[0])))
+            lines.append(bn.status_line(
+                name, s["up"], last[2], _dur(self.now() - last[0])))
         return "\n".join(lines)

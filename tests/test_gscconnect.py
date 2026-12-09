@@ -376,7 +376,7 @@ class BrainFlowTest(unittest.TestCase):
                             http=Google())
         out = str(b.handle("o", "calculatr google a koto number a ache"))
         self.assertIn("emi calculator", out)
-        self.assertIn("pos 7.2", out)
+        self.assertIn("position 7.2", out)
 
     def test_rank_question_not_connected_one_line(self):
         b, p, _, _ = brain()

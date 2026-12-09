@@ -18,6 +18,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import bn
+
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/webmasters/v3"
 
@@ -116,13 +118,14 @@ def opportunities(rows, min_impressions=30):
 
 
 def format_rows(site, rows, title, n=10):
+    """Bengali rows; `title` is a Bengali label from bn."""
     if not rows:
-        return "%s: no data for %s." % (title, site)
-    lines = ["%s for %s (last 28 days):" % (title, site)]
+        return bn.rows_empty(title, site)
+    lines = [bn.rows_title(title, site)]
     for r in rows[:n]:
-        lines.append("- %s: %d clicks, %d impr, pos %.1f, CTR %.1f%%"
-                     % (" / ".join(r["keys"])[:70], r["clicks"],
-                        r["impressions"], r["position"], r["ctr"] * 100))
+        lines.append(bn.row_line(" / ".join(r["keys"])[:70], r["clicks"],
+                                 r["impressions"], r["position"],
+                                 r["ctr"] * 100))
     return "\n".join(lines)
 
 

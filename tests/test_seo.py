@@ -121,7 +121,8 @@ class GscTest(unittest.TestCase):
         out = b.handle("o", "gsc opportunities calculatr")
         self.assertIn("emi calc", out)
         self.assertNotIn("top:", out)
-        self.assertIn("No property", b.handle("o", "gsc queries zzz"))
+        self.assertIn("কোনো প্রপার্টি মেলেনি",
+                      b.handle("o", "gsc queries zzz"))
         b.gsc = gsc.Gsc(env={})
         self.assertIn("search console connect koro", b.handle("o", "gsc sites"))
         self.assertIn("Usage", b.handle("o", "audit"))

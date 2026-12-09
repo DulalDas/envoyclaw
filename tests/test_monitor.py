@@ -47,17 +47,18 @@ class MonitorTest(unittest.TestCase):
         clock.t += 600
         alerts = m.check_all()
         self.assertEqual(len(alerts), 1)
-        self.assertIn("DOWN: b.test", alerts[0])
-        self.assertIn("server error 503", alerts[0])
+        self.assertIn("b.test", alerts[0])
+        self.assertIn("বন্ধ", alerts[0])
+        self.assertIn("সার্ভারে error 503", alerts[0])
         clock.t += 600
         self.assertEqual(m.check_all(), [])  # no repeat spam
         clock.t += 3 * 3600
         again = m.check_all()
-        self.assertIn("STILL DOWN", again[0])
+        self.assertIn("এখনও বন্ধ", again[0])
         status["b.test"] = 200
         clock.t += 600
         back = m.check_all()
-        self.assertIn("BACK UP: b.test", back[0])
+        self.assertIn("আবার চালু", back[0])
 
     def test_single_blip_is_not_alerted(self):
         calls = {"n": 0}
@@ -93,11 +94,11 @@ class MonitorTest(unittest.TestCase):
             m.check_all()
             clock.t += 600
         out = m.briefing(fresh=False)
-        self.assertIn("a.test: UP", out)
-        self.assertIn("24h uptime 100.0%", out)
-        self.assertIn("no visitor numbers", out)
-        self.assertIn("Search Console: not connected", out)
-        self.assertIn("All sites healthy", out)
+        self.assertIn("a.test: চালু", out)
+        self.assertIn("24 ঘণ্টার আপটাইম 100.0%", out)
+        self.assertIn("ভিজিটরের সংখ্যা", out)
+        self.assertIn("Search Console: যুক্ত করা নেই", out)
+        self.assertIn("সব সাইট ঠিক আছে", out)
 
     def test_briefing_with_search_console(self):
         class G:
@@ -112,7 +113,7 @@ class MonitorTest(unittest.TestCase):
                     fetch=table({}), cert=lambda h: (60, "CA"),
                     now=Clock(1_800_000_000), sleep=lambda s: None, gsc=G())
         out = m.briefing()
-        self.assertIn("7 clicks, 90 impressions", out)
+        self.assertIn("7 ক্লিক, 90 ইমপ্রেশন", out)
         self.assertIn("pnr status (7)", out)
 
     def test_briefing_due_once_per_day_at_time(self):
@@ -127,11 +128,11 @@ class MonitorTest(unittest.TestCase):
 
     def test_add_remove(self):
         home, m, _ = self.mk({})
-        self.assertIn("Now watching", m.add("c.test"))
+        self.assertIn("নজরে রাখছি", m.add("c.test"))
         self.assertEqual(len(m.sites()), 3)
-        self.assertIn("Stopped", m.remove("a.test"))
+        self.assertIn("আর নজরে রাখছি না", m.remove("a.test"))
         self.assertEqual([n for n, _ in m.sites()], ["b.test", "c.test"])
-        self.assertIn("not look like", m.add("nonsense"))
+        self.assertIn("সাইটের ঠিকানা মনে হচ্ছে না", m.add("nonsense"))
 
     def test_state_file_private(self):
         home, m, _ = self.mk({})
@@ -169,8 +170,8 @@ class DaemonMonitorTest(unittest.TestCase):
             mm.health.cert_days_left = orig_cert
             time.sleep = orig_sleep
         joined = "\n".join(sent.out)
-        self.assertIn("Morning briefing", joined)
-        self.assertIn("a.test: DOWN", joined)
+        self.assertIn("সকালের রিপোর্ট", joined)
+        self.assertIn("a.test: বন্ধ", joined)
 
 
 class IntentTest(unittest.TestCase):
