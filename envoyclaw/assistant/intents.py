@@ -14,7 +14,7 @@ SITE_WORD = re.compile(r"(?i)\b(sites?|websites?|site ?gul\w*|saitgul\w*|"
 LIST_WORD = re.compile(r"(?i)\b(list|ki ?ki|koto ?ta|koyta|which|what|"
                        r"show|dekhao|dekhi|bolo|de|dao|dau|all|sob|"
                        r"koyta)\b")
-ACTION_WORD = re.compile(r"(?i)\b(seo|audit|check|health|down|up|thik|"
+ACTION_WORD = re.compile(r"(?i)\b(backup|seo|audit|check|health|down|up|thik|"
                          r"cholche|chalu|screenshot|ranking|traffic|"
                          r"speed|slow)\b")
 STATUS = re.compile(r"(?i)\b(ki obostha|obostha|kemon cholche|"
@@ -27,8 +27,14 @@ TASKS = re.compile(r"(?i)\b(pending|baki|open|bakita|onging|ongoing)\b.*"
 JOBS = re.compile(r"(?i)\b(scheduled|schedule|jobs?|reminders?)\b.*"
                   r"\b(list|ki ?ki|ache|dekhao|show|koto)\b")
 HELP = re.compile(r"(?i)(ki ki korte paro|ki korte paro|tumi ki ki par|"
-                  r"what can you do|what do you do|help koro|"
-                  r"commands? ki)")
+                  r"ki ki parbe|tomar kaj ki|tumi ki ki kaj|"
+                  r"what can you do|what do you do|what you can do|"
+                  r"what are you able|your (features|abilities|"
+                  r"capabilities)|help koro|commands? ki)")
+BACKUP_ALL = re.compile(
+    r"(?i)\bbackup\b.*\b(sob|shob|all|every|sab)\b.*\b(sites?|"
+    r"site ?gul\w*|website\w*)\b|\b(sob|shob|all|every|sab)\b.*\b(sites?"
+    r"|site ?gul\w*|website\w*)\b.*\bbackup\b")
 REMEMBER = re.compile(r"(?i)^\s*(mone rakho|mone rekho|yaad rakho|"
                       r"note kore rakho|remember that)\s*[:,-]?\s*(.+)$")
 UP = re.compile(r"(?i)\b(thik ache|up ache|down ache|down na|cholche|"
@@ -93,8 +99,10 @@ def match(text, hints=None):
     m = STUDY_ADD.match(t)
     if m and m.group(1).split()[0].lower() not in STUDY_SUBS:
         return "study add " + m.group(1)
+    if BACKUP_ALL.search(low):
+        return "backup all"
     if HELP.search(low):
-        return "help"
+        return "capabilities"
     if BRIEFING.search(low) and len(words) <= 6:
         return "monitor briefing"
     if ALL_OK.search(low) and not URL.search(low):

@@ -441,8 +441,8 @@ class RouterTest(unittest.TestCase):
             '{"steps":[{"tool":"browse","arg":"https://down.example"}]}',
             browse=boom)
         out = b.handle("o", "down.example te ki ache bolo")
-        self.assertIn("not guessing", out)
-        self.assertIn("could not load the page", out)
+        self.assertNotIn("could not load the page", out)  # no raw errors
+        self.assertIn("সাইটটা খুলতে পারিনি", out)
         self.assertEqual(len(chain.prompts), 1)  # only the router call
 
     def test_hostile_page_text_cannot_trigger_writes(self):

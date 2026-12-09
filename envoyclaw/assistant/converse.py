@@ -36,7 +36,11 @@ SLOW_TOOLS = ("research", "browse", "operate", "shot", "audit", "seo",
 BN_WORDS = re.compile(
     r"(?i)\b(ami|tumi|apni|koro|korbo|korte|kora|ache|nai|ki|keno|kemon|"
     r"kothay|kobe|bolo|bolo|dao|dau|dekho|lagbe|hobe|hoyeche|achi|"
-    r"ekta|ar|ba|na|ha|hae|thik|valo|bhalo|sob|kaj|bro)\b")
+    r"ekta|ar|ba|na|ha|hae|thik|valo|bhalo|sob|kaj|bro|amake|tomake|"
+    r"amar|tomar|koriye|dio|dite|mone|kal|kalke|ajke|pore|por|korchi|"
+    r"korechi|korle|ebar|ekhon|shob|kotha|bhai|dada|acho|achho|parbe|"
+    r"parbo|paro|jabe|bujhi|bujhlam|korcho|bolchi|chai|khete|chalao|"
+    r"chalau|nao|nau|felo|muche|mucho|koro)\b")
 
 
 def needs_tools(text, hist=None, extra_words=()):
@@ -76,9 +80,33 @@ APNI_FIX = ((re.compile(r"\b[Aa]pnar\b"), "tomar"),
             (re.compile(r"\b[Aa]pni\b"), "tumi"),
             (re.compile(r"\bআপনার\b"), "তোমার"),
             (re.compile(r"\bআপনাকে\b"), "তোমাকে"),
-            (re.compile(r"\bআপনি\b"), "তুমি"))
+            (re.compile(r"\bআপনি\b"), "তুমি"),
+            # tui forms are too rough for him: force tumi/tomar.
+            (re.compile(r"\b[Tt]ui\b"), lambda m: _case(m, "tumi")),
+            (re.compile(r"\b[Tt]or\b"), lambda m: _case(m, "tomar")),
+            (re.compile(r"\b[Tt]ore\b"), lambda m: _case(m, "tomake")),
+            (re.compile(r"\b[Tt]oke\b"), lambda m: _case(m, "tomake")),
+            (re.compile(r"\b[Tt]ora\b"), lambda m: _case(m, "tomra")),
+            (re.compile(r"\b(bol|kor|dekh|j[ae]|ni|di|par|thak|ho|lag|"
+                        r"ash|kha|chal|pathas|nes|ne|de)bi\b"),
+             lambda m: m.group(1) + "be"),
+            (re.compile(r"\b(bol|kor|dekh|par|thak|chal|pathas)is\b"),
+             lambda m: m.group(1) + "o"),
+            (re.compile(r"\b([Kk]i|[Kk]e|[Kk]eno|[Kk]othay|[Kk]emon|"
+                        r"[Bb]olo|[Ss]hon|[Dd]ekh)\s+re\b"),
+             lambda m: m.group(1)),
+            (re.compile(r"\s*,?\s*\bre\s*([?!.]|$)"),
+             lambda m: m.group(1)),
+            (re.compile(r"\bতুই\b"), "তুমি"),
+            (re.compile(r"\bতোর\b"), "তোমার"),
+            (re.compile(r"\bতোকে\b"), "তোমাকে"),
+            (re.compile(r"\bতোরা\b"), "তোমরা"))
 APNI_ASK = re.compile(r"(?i)\bapni\s+bol(o|un)?\s*(ebar|ekhon)?\s*$")
 ADDRESS_FILE = "address_form.txt"
+
+
+def _case(m, word):
+    return word.capitalize() if m.group(0)[:1].isupper() else word
 
 
 def address_form(home):
@@ -113,6 +141,16 @@ def enforce_address(reply, home):
     for rx, sub in APNI_FIX:
         reply = rx.sub(sub, reply)
     return reply
+
+
+def match_language(text, reply):
+    """True when the reply is in the language he wrote in. An English
+    question must get an English reply."""
+    want = language(text)
+    got = language(reply)
+    if want == "english":
+        return got == "english"
+    return True
 
 
 def strip_repeat(reply, hist):

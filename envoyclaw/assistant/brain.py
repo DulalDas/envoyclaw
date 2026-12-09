@@ -29,7 +29,8 @@ import time
 from .. import autopsy, evalsuite, selfeval, suggest, tuning
 from ..config import load_config
 from ..learn import Learner
-from ..learning import LearningStore, looks_like_correction
+from ..learning import (LearningStore, UnsafeRule, looks_like_correction,
+                        terms as _terms)
 from ..master import Master
 from ..prefs import Prefs
 from ..memory import Memory
@@ -50,6 +51,7 @@ from .captcha import Handoff
 from . import hostadmin as hostadmin_mod
 from . import health as health_mod
 from . import converse
+from . import guard
 from . import intents as intents_mod
 from . import monitor as monitor_mod
 from . import study as study_mod
@@ -95,6 +97,12 @@ SELF_KNOWLEDGE = (
 
 HISTORY_TURNS = 6
 
+from .reminders import REMIND_BN_WORD as REMIND_WORD, _LIST_WORDS
+DAY_TIME_WORDS = None
+_DAY_OR_TIME = re.compile(
+    r"(?i)\\b(kal|kalke|porshu|ajke|aj|aaj|tomorrow|today|\\d{1,2}(:\\d{2})?"
+    r"\\s*(tay|tai|ta|am|pm)|\\d+\\s*(minute|min|ghonta|ghanta|hour|din))\\b")
+
 THUMBS_UP = ("\U0001f44d", "\U0001f44d\U0001f3fd", "good answer", "good job")
 THUMBS_DOWN = ("\U0001f44e", "\U0001f44e\U0001f3fd", "bad answer")
 
@@ -121,6 +129,9 @@ class Brain:
         self.prefs = Prefs(self.learning)
         self._pending_q = {}  # sender -> (original request, question, ts)
         self._pending = {}  # sender -> run id awaiting "what did you want?"
+        self._lang = None
+        self._last_run = {}  # sender -> (run id, ts) of the previous reply
+        self._backup_pending = {}  # sender -> (ts, [cpanel aliases])
         self._fb = {"tools": [], "model": False}
         self._cfg = load_config(home)
         self._editor = None
@@ -236,6 +247,8 @@ class Brain:
         take thumbs ratings."""
         text = (text or "").strip()
         self._fb = {"tools": [], "model": False}
+        self._lang = ("banglish" if self.registry.route(text)[0]
+                      else guard.language(text))
         pending = self._pending.pop(sender, None)
         if pending and text:
             return self._save_correction(sender, pending, text)
@@ -268,15 +281,30 @@ class Brain:
             run = self.learning.last_run(sender)
             return self.rate(sender, run["id"], -1) if run else "Noted."
         ack = ""
+        lang = guard.language(text)
         if looks_like_correction(text):
-            last = self.learning.last_run(sender)
-            if last:
-                try:
-                    cid, rule = self.learning.add_correction(
-                        last, text, self._model_or_none())
-                    ack = "\n\n(Rule saved [%s]: %s)" % (cid, rule[:160])
-                except Exception:
-                    ack = ""
+            last = self._previous_run(sender)
+            if last is None or self._vague_correction(text):
+                # Nothing recent to learn from, or no clue what was wrong:
+                # ask. Never save a rule from a stale run or from "na".
+                if last is not None:
+                    self._pending[sender] = last["id"]
+                return guard.say(
+                    lang, "কোনটা ভুল ছিল, আর ঠিক কী হওয়া উচিত? এক লাইনে বলো, "
+                    "আমি মনে রাখব।",
+                    "What was wrong, and what should it have been? One "
+                    "line is enough and I'll remember it.")
+            try:
+                cid, rule = self.learning.add_correction(
+                    last, text, self._model_or_none())
+                ack = "\n\n(Rule saved [%s]: %s)" % (cid, rule[:160])
+            except UnsafeRule:
+                ack = guard.say(
+                    lang, "\n\n(এটা নিরাপত্তা ঢিলে করে, তাই rule হিসেবে save করিনি।)",
+                    "\n\n(That would loosen a safety check, so I did not "
+                    "save it as a rule.)")
+            except Exception:
+                ack = ""
         self._recorded = False
         reply = self._handle_core(sender, text)
         if not self._recorded and text and str(reply):
@@ -290,11 +318,30 @@ class Brain:
         try:
             out.run_id = self.learning.log_run(
                 sender, text, str(reply), self._fb["tools"])
+            self._last_run[sender] = (out.run_id, time.time())
             out.ask_feedback = bool(self._fb["model"])
         except Exception:
             out.run_id = None
             out.ask_feedback = False
         return out
+
+    def _previous_run(self, sender):
+        """The run for the reply he just saw (last 10 minutes), else None.
+        Never an older run: a correction must not hit a stale answer."""
+        rec = self._last_run.get(sender)
+        if not rec or time.time() - rec[1] > 600:
+            return None
+        return self.learning.get_run(rec[0])
+
+    VAGUE_DROP = {"bhul", "vul", "wrong", "hoyeche", "hoise", "incorrect",
+                  "eta", "ota", "thik", "nai", "noy", "hoy", "ni", "that",
+                  "not", "nope", "nah", "the", "this", "was", "right"}
+
+    def _vague_correction(self, text):
+        """True when the correction says nothing about what to do instead
+        ("na, eta bhul hoyeche")."""
+        toks = [t for t in _terms(text) if t not in self.VAGUE_DROP]
+        return len(toks) < 2
 
     def _suggestion_answer(self, text):
         if len(text) > 40:
@@ -361,8 +408,10 @@ class Brain:
         try:
             cid, rule = self.learning.add_correction(
                 run, wanted, self._model_or_none())
-        except Exception as e:
-            return "Could not save that: %s" % e
+        except UnsafeRule:
+            return ("এটা নিরাপত্তা ঢিলে করে, তাই rule হিসেবে save করিনি।")
+        except Exception:
+            return "সেভ করতে পারিনি। আবার বলো।"
         return "Rule saved [%s]: %s" % (cid, rule[:200])
 
     def _learning_text(self, low):
@@ -427,9 +476,22 @@ class Brain:
         if self.handoff.offer(text):  # an answer to a captcha/confirm ask
             return "Got it."
 
-        yes = self._typed_yes(low)
+        lang = self._lang or guard.language(text)
+        yes = self._typed_yes(low, sender)
         if yes is not None:
             return yes
+
+        if low in ("backup confirm", "confirm backup"):
+            return self._backup_confirm(sender, lang)
+
+        if guard.SHELL_RE.search(low):
+            self._fb["model"] = False
+            return guard.say(lang, *guard.SHELL_REPLY)
+
+        if low in ("capabilities", "ki ki korte paro", "what can you do"):
+            return self._capabilities(lang)
+        if low == "backup all":
+            return self._backup_all(sender, lang)
 
         learned = self._learning_text(low)
         if learned is not None:
@@ -492,6 +554,16 @@ class Brain:
             sched.close()
             return "Job cancelled." if ok else "No job with that id."
 
+        if (REMIND_WORD.search(low) and not low.startswith("remind me")):
+            if not (_LIST_WORDS.search(low) and not _DAY_OR_TIME.search(low)):
+                return self._remind_bn(text, lang)
+
+        if self._vague_request(sender, low):
+            return guard.say(
+                lang, "কোনটা ঠিক করব? একটু বলো, কোন সাইট বা কোন কাজের কথা বলছ।",
+                "Which one do you mean? Tell me the site or task and I'll do "
+                "it.")
+
         canon = intents_mod.match(text, router_mod.known_sites(self._cfg))
         if canon and canon.lower() != low:
             return self._handle_core(sender, canon)
@@ -507,14 +579,14 @@ class Brain:
                     editor_mod.EditError, browser_mod.BrowserError,
                     hostadmin_mod.AdminError, selfbuild_mod.BuildError,
                     github_mod.GithubError, media_mod.MediaError) as e:
-                return "%s could not run: %s" % (cap.name, e)
+                return guard.friendly_error(e, lang)
 
         if low.startswith(("research ", "look up ")):
             query = text.split(None, 1)[1]
             try:
                 answer, sources = research(query, chain=self.chain)
             except IOError as e:
-                return "Research could not run: %s" % e
+                return guard.friendly_error(e, lang)
             out = answer
             if sources:
                 out += "\n\nSources:\n" + "\n".join(
@@ -526,7 +598,7 @@ class Brain:
             url = m.group(1)
             excerpt = fetch_excerpt(url)
             if not excerpt:
-                return "Could not fetch that page."
+                return guard.friendly_error("could not fetch", lang)
             if self.chain is None:
                 return excerpt[:1500]
             summary = self.chain.chat([{
@@ -640,22 +712,108 @@ class Brain:
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
 
-    YES_WORDS = ("yes", "y", "haan", "han", "ha", "hya", "ji", "ok", "okay")
+    YES_RE = re.compile(
+        r"^(yes|y|haan|han|ha+n?|hya|ji|ok|okay)(\s+(koro|kor|dao|dau|"
+        r"kore dao))?$")
 
-    def _typed_yes(self, low):
+    def _typed_yes(self, low, sender=None):
         """A bare typed 'yes' approves the ONE fresh pending build, and
         nothing else. Voice cannot reach this (handle_media blocks a
-        leading yes/ha/ok), and language is never routed to it."""
-        if low.strip(" .!") not in self.YES_WORDS:
+        leading yes/ha/ok), and language is never routed to it. With
+        nothing pending it says so instead of guessing."""
+        t = low.strip(" .!")
+        if not self.YES_RE.match(t):
             return None
+        lang = self._lang or guard.language(low)
         ids = self.editor.pending_of_kind("build")
-        if len(ids) != 1:
-            return None  # none or ambiguous: fall through to normal chat
-        try:
-            return self.editor.apply(ids[0])
-        except (editor_mod.EditError, selfbuild_mod.BuildError,
-                github_mod.GithubError) as e:
-            return "Could not ship it: %s" % e
+        if len(ids) == 1:
+            try:
+                return self.editor.apply(ids[0])
+            except (editor_mod.EditError, selfbuild_mod.BuildError,
+                    github_mod.GithubError) as e:
+                return guard.friendly_error(e, lang)
+        if len(ids) > 1:
+            return guard.say(
+                lang, "একাধিক কাজ approval-এর অপেক্ষায়। কোনটা, সেটা বলো।",
+                "More than one change is waiting. Tell me which one.")
+        hist = self._hist.get(sender) if sender else []
+        asked = bool(hist) and hist[-1][0] == "assistant" and \
+            hist[-1][1].rstrip().endswith("?")
+        if asked or (sender and sender in self._pending_q) or \
+                (sender and sender in self._pending):
+            return None  # he is answering my question: carry on
+        return guard.say(
+            lang, "এখন কোনো approval অপেক্ষায় নেই। কী করব, বলো।",
+            "No approval is waiting right now. What should I do?")
+
+    def _capabilities(self, lang):
+        return guard.say(
+            lang,
+            "আমি তোমার সাইট চেক করি (চালু আছে কিনা, speed, SEO), keyword আর "
+            "competitor খুঁজি, Search Console দেখি, ওয়েবে খুঁজি, সাইটে ফর্ম/বাটন "
+            "চালিয়ে ফল এনে দিই, screenshot, GitHub দেখা, reminder, আর নতুন feature "
+            "বানাই। সার্ভার বা সাইটে কিছু বদলাতে হলে আগে preview দেখাই, তুমি "
+            "'yes' বা 'apply' বললে তবেই হয়। শুধু লিখো, কমান্ড লাগে না।",
+            "I check your sites (up, speed, SEO), research keywords and "
+            "competitors, read Search Console, search the web, operate "
+            "sites in a browser, take screenshots, read GitHub, set "
+            "reminders, and build new features. Anything that changes a "
+            "server or site gets a preview first and only happens after "
+            "your yes or apply. Just write normally.")
+
+    def _backup_all(self, sender, lang):
+        sites = list((self._cfg.get("cpanel_sites") or {}).keys())
+        if not sites:
+            return guard.say(
+                lang, "কোনো সাইটের backup সেট করা নেই (cPanel লাগবে)। আগে সেটআপ করতে হবে।",
+                "No site has backups set up (cPanel is needed). Setup comes first.")
+        self._backup_pending[sender] = (time.time(), sites)
+        return guard.say(
+            lang,
+            "এই সাইটগুলোর backup নেব: %s। এটা সার্ভারে কাজ করে, তাই আগে তোমার OK "
+            "লাগবে। নিতে চাইলে লিখো: backup confirm" % ", ".join(sites),
+            "I would back up: %s. This runs on the server, so I need your "
+            "OK first. To go ahead, type: backup confirm" % ", ".join(sites))
+
+    def _backup_confirm(self, sender, lang):
+        rec = self._backup_pending.pop(sender, None)
+        if not rec or time.time() - rec[0] > 600:
+            return guard.say(lang, "কোনো backup অপেক্ষায় নেই। আগে বলো কোন সাইটের।",
+                             "No backup is waiting. Tell me which sites first.")
+        out = []
+        for alias in rec[1]:
+            try:
+                hostadmin_mod.Cpanel(self.home, self._cfg,
+                                     self._admin_pending).handle(
+                    "backup " + alias)
+                out.append(guard.say(lang, "%s: backup শুরু হয়েছে" % alias,
+                                     "%s: backup started" % alias))
+            except hostadmin_mod.AdminError as e:
+                out.append("%s: %s" % (alias, guard.friendly_error(e, lang)))
+        return "\n".join(out)
+
+    VAGUE_REQ = re.compile(
+        r"(?i)^\s*(ota|eta|oita|seta|oi ?ta|ei ?ta|that|it|this)\s+"
+        r"(\w+\s+){0,2}(thik|fix|koro|kor|kore dao|delete|change|update|"
+        r"compress|ঠিক)\b")
+
+    def _vague_request(self, sender, low):
+        """'ota thik koro' with nothing earlier to point at: ask."""
+        return (len(low.split()) <= 5 and bool(self.VAGUE_REQ.match(low))
+                and not self._hist.get(sender))
+
+    def _remind_bn(self, text, lang):
+        from .reminders import parse_reminder_bn
+        run_at, note, when = parse_reminder_bn(text, self._cfg)
+        if run_at is None:
+            return note
+        sched = Scheduler(self.home)
+        sched.add_once("reminder", run_at, "REMINDER: " + note)
+        sched.close()
+        self._fb["tools"] = ["reminder"]
+        return guard.say(
+            lang, "ঠিক আছে, %s তে মনে করিয়ে দেব: %s" % (when, note),
+            "Done. I'll remind you at %s: %s" % (when, note))
 
     def _study(self, arg):
         def search(q):
@@ -824,7 +982,7 @@ class Brain:
         self._fb["tools"] = [t for t, _, _, _ in results]
         self._fb["model"] = True
         if router_mod.all_failed(results):
-            return router_mod.failure_text(results)  # no model, no guessing
+            return router_mod.failure_text(results, guard.language(text))
         photo = next((getattr(r, "photo", None)
                       for _, _, _, r in results if getattr(r, "photo", None)),
                      None)
@@ -834,7 +992,10 @@ class Brain:
         else:
             answer = router_mod.synthesize(
                 chain, text, results,
-                extra=self._hints(text) + converse.language_hint(text))
+                extra=self._hints(text) + converse.language_hint(text)
+                + guard.TRUTH_RULES % guard.clock_line(self._cfg))
+            if guard.claims_mutation(answer):  # tools here only read/preview
+                answer = guard.say(guard.language(text), *guard.NOT_DONE)
             if self._cfg.get("self_eval", True):
                 try:
                     note = selfeval.check(
@@ -960,18 +1121,37 @@ class Brain:
             self.chain = chain
         self._fb["model"] = True
         hist = self._hist.get(sender)
-        messages = [{"role": "system",
-                     "content": SYSTEM_PROMPT + SELF_KNOWLEDGE
-                     + converse.language_hint(text) + self._hints(text)}]
+        lang = guard.language(text)
+        system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
+                  + converse.language_hint(text) + self._hints(text)
+                  + guard.TRUTH_RULES % guard.clock_line(self._cfg)
+                  + guard.CHAT_NO_TOOLS)
+        messages = [{"role": "system", "content": system}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
         from ..providers import ProviderError
-        try:
-            reply = chain.chat(messages, max_tokens=self._cfg.get(
-                "chat_max_tokens", 600))
-        except ProviderError as e:
-            return "The model could not answer right now: %s" % e
+        reply = None
+        for attempt in range(2):
+            try:
+                out = chain.chat(messages, max_tokens=self._cfg.get(
+                    "chat_max_tokens", 600))
+            except ProviderError:
+                break
+            reply = guard.sane_model_text(out)
+            if reply is not None and not converse.match_language(
+                    text, reply) and attempt == 0:
+                messages[0] = {"role": "system", "content": system
+                               + " Answer in English only."}
+                continue
+            if reply is not None:
+                break
+        if reply is None:
+            return guard.say(lang, *guard.MODEL_DOWN)
         reply = converse.strip_repeat(reply, hist)
+        if guard.claims_done(reply):
+            reply = guard.say(lang, *guard.NOT_DONE)
+        elif guard.invented_numbers(reply):
+            reply = guard.say(lang, *guard.NOT_MEASURED)
         self._hist.add(sender, text, reply)
         self._recorded = True
         return reply

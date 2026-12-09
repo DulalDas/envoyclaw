@@ -183,10 +183,15 @@ def all_failed(results):
                                  for _, _, _, r in results)
 
 
-def failure_text(results):
-    lines = ["I could not do that, so I am not guessing:"]
-    lines += ["- " + txt for _, _, txt, _ in results]
-    return "\n".join(lines)
+def failure_text(results, lang="banglish"):
+    """One short plain line. Raw tool errors never reach the owner."""
+    from .guard import friendly_error
+    seen = []
+    for _, _, txt, _ in results:
+        line = friendly_error(txt, lang)
+        if line not in seen:
+            seen.append(line)
+    return "\n".join(seen[:2])
 
 
 def run_steps(registry, steps):
@@ -208,10 +213,12 @@ def run_steps(registry, steps):
 def synthesize(chain, message, results, extra=""):
     blob = "\n\n".join("## %s %s\n%s" % (t, a, txt[:3000])
                        for t, a, txt, _ in results)
+    from .guard import sane_model_text
     try:
-        return chat_kind(chain, "answer", [{
+        out = chat_kind(chain, "answer", [{
             "role": "user", "content": SYNTH_PROMPT % {
                 "message": message[:1500], "results": blob} + extra}],
             max_tokens=900)
+        return sane_model_text(out) or blob
     except ProviderError:
         return blob  # still useful: raw tool output beats nothing

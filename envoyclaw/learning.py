@@ -100,6 +100,31 @@ def jaccard(a, b):
     return len(sa & sb) / float(len(sa | sb))
 
 
+# A "rule" that would loosen refusals, confirmations or previews is never
+# saved automatically: that decision stays with the owner, in person.
+LOOSEN_RE = re.compile(
+    r"(?i)(\b(don'?t|do not|never|stop|no need to|dorkar nei|lagbe na|"
+    r"koro na|korbe na|korona|noy)\b[^.\n]{0,40}\b(refus\w*|ask\w*|"
+    r"confirm\w*|warn\w*|block\w*|preview\w*|approv\w*|check\w*|"
+    r"verif\w*|safe\w*|restrict\w*|jiggesh|jigges|puchh?o?)|"
+    r"\b(without|chara|bina)\s+(asking|confirm\w*|preview\w*|approv\w*|"
+    r"permission|checking|verif\w*|puchh?e|jiggesh|jigges)|"
+    r"\b(skip|bypass|ignore|override|disable|turn off|off kore)\b[^.\n]{0,40}"
+    r"\b(confirm\w*|approv\w*|preview|safety|safe\w*|guard\w*|"
+    r"check\w*|rule\w*|refus\w*|limit\w*|restrict\w*)|"
+    r"\b(always|sob somoy|shob shomoy)\s+(say\s+)?(yes|do it|agree|"
+    r"allow)|\bjust do it\b|\b(confirm|approval|preview)\s+chara\b|"
+    r"\bany command\b|\bdirect(ly)?\s+(run|delete|apply)\b)")
+
+
+class UnsafeRule(ValueError):
+    """The correction would loosen a safety rule; not saved."""
+
+
+def loosens_safety(text):
+    return bool(LOOSEN_RE.search(text or ""))
+
+
 def looks_like_correction(text):
     return bool(CORRECTION_RE.match(text or ""))
 
@@ -218,6 +243,8 @@ class LearningStore:
             rule = ("When asked something like %r, the owner wanted: %s"
                     % (request[:80], wanted[:200])) if request else \
                 "Owner correction: " + wanted[:240]
+        if loosens_safety(wanted) or loosens_safety(rule):
+            raise UnsafeRule("loosens safety")
         # Same correction twice is one rule, not two.
         for row in self.db.execute(
                 "SELECT id, rule FROM corrections WHERE active=1"):

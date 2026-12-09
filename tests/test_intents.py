@@ -23,7 +23,7 @@ class IntentTest(unittest.TestCase):
             "ki obostha bro": "status",
             "kaj gulo ki ki baki": "tasks",
             "scheduled jobs ki ki ache": "jobs",
-            "tumi ki ki korte paro": "help",
+            "tumi ki ki korte paro": "capabilities",
             "mone rakho: gotrek er color green": "remember gotrek er color "
                                                  "green",
             "amake 20 minute pore chai khete mone koriye dio":
@@ -73,7 +73,7 @@ class BrainIntentTest(unittest.TestCase):
     def test_banglish_reminder_sets_job(self):
         b, p = self.mk([])
         out = b.handle("o", "amake 20 minute pore chai khete mone koriye dio")
-        self.assertIn("Reminder set", out)
+        self.assertIn("মনে করিয়ে দেব", out)
         self.assertEqual(p.seen, [])
 
     def test_health_phrase_runs_health(self):

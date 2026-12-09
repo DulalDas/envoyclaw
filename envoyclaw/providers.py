@@ -62,7 +62,18 @@ class Provider:
         )
 
     def chat(self, messages, max_tokens=2048):
-        """Return the assistant's reply text, or raise ProviderError."""
+        """Return the assistant's reply text, or raise ProviderError.
+        An empty reply is retried once, then counts as a failure so the
+        chain falls through to the next provider."""
+        for attempt in range(2):
+            out = self._chat_once(messages, max_tokens)
+            if isinstance(out, str) and out.strip():
+                return out
+            if attempt == 0:
+                time.sleep(1)
+        raise ProviderError("%s: empty reply" % self.name)
+
+    def _chat_once(self, messages, max_tokens=2048):
         key = os.environ.get(self.api_key_env, "") if self.api_key_env else ""
         body = json.dumps({
             "model": self.model,

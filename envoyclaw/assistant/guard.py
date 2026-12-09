@@ -1,0 +1,183 @@
+"""Honesty guards for owner-facing replies. Pure functions, no I/O.
+
+- claims_done(): a reply says an action was done (Bengali, Banglish or
+  English). The brain blocks it when no tool or action ran this turn.
+- invented_numbers(): a reply states a speed/score style number that no
+  tool measured.
+- sane_model_text(): model output that is empty, JSON, HTML or an error
+  dump never reaches the owner raw.
+- friendly_error(): short plain Bengali (or English) for failures, no
+  technical words.
+- local_now(): the real current time in the owner's timezone (IST).
+
+Standard library only.
+"""
+
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+DONE_RE = re.compile(
+    r"(?i)(kore\s+(diyechi|dilam|dichi|felechi|fellam|ferlechi|rekhechi)|"
+    r"korechi\b|kore\s+diyechi|shuru\s+kore\s+(diyechi|dilam|dichi)|"
+    r"chalie\s+(diyechi|dilam)|chaliye\s+(diyechi|dilam)|"
+    r"chalaye\s+(diyechi|dilam)|clear\s+kore|delete\s+kore|mute\s+kore|"
+    r"restart\s+kore|reboot\s+kore|run\s+kore\s+(diyechi|dilam)|"
+    r"hoye\s+(geche|gechhe|gelo)|shesh\s+(hoye|kore)|"
+    r"\b(i'?ve|i have|i)\s+(just\s+)?(cleared|deleted|removed|restarted|"
+    r"rebooted|started|ran|run|executed|installed|compressed|fixed|"
+    r"done|completed)\b|"
+    r"করে\s+(দিয়েছি|দিলাম|ফেলেছি|ফেললাম)|দিয়েছি|দিলাম|ফেলেছি|শুরু\s+করে\s+(দিয়েছি|দিলাম)|"
+    r"হয়ে\s+(গেছে|গেল|গিয়েছে)|করেছি)")
+MUTATE_RE = re.compile(
+    r"(?i)\b(rm|delete|deleted|remove|removed|clear|cleared|reboot|"
+    r"restart|restarted|shutdown|kill|drop|wipe|format|install|compress|"
+    r"folder|file|server|chalao|chalaw|mute|mochh?o|muche|muchhe|"
+    r"মুছ\w*|রিবুট|রিস্টার্ট)\b")
+METRIC_RE = re.compile(
+    r"(?i)(pagespeed|page\s*speed|fcp|lcp|ttfb|cls|tbt|speed\s*index|"
+    r"load\s*time|loading\s*time|performance\s*score|lighthouse|"
+    r"response\s*time)[^.\n]{0,45}?\d")
+
+
+def claims_done(reply):
+    return bool(DONE_RE.search(reply or ""))
+
+
+def claims_mutation(reply):
+    return claims_done(reply) and bool(MUTATE_RE.search(reply or ""))
+
+
+def invented_numbers(reply):
+    return bool(METRIC_RE.search(reply or ""))
+
+
+def language(text):
+    if re.search(r"[\u0980-\u09FF]", text or ""):
+        return "bangla"
+    from .converse import language as _lang
+    lang = _lang(text)
+    # One or two neutral words ("yes", "ok", "reboot") are not an English
+    # sentence: answer in his usual Bengali.
+    if lang == "english" and len(re.findall(r"[A-Za-z']+", text or "")) < 3:
+        return "banglish"
+    return lang
+
+
+def say(lang, bn, en):
+    """Owner-facing fixed text: English for an English speaker."""
+    return en if lang == "english" else bn
+
+
+# -- model output sanity -----------------------------------------------------
+
+ERRORISH = re.compile(
+    r"(?i)(traceback \(most recent|all providers failed|\bHTTP \d{3}\b|"
+    r"service unavailable|bad gateway|internal server error|"
+    r"rate limit(ed)?\b|\bProviderError\b|\bJSONDecodeError\b|"
+    r"<html|<!doctype|\"error\"\s*:)")
+
+
+def sane_model_text(text):
+    """The text, or None when it is empty/garbage for a human reader."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    t = text.strip()
+    if ERRORISH.search(t[:600]):
+        return None
+    if t[0] in "{[":
+        try:
+            json.loads(t)
+            return None  # a bare JSON document is not an answer
+        except ValueError:
+            if t.count('":') >= 2:
+                return None
+    return text
+
+
+# -- friendly errors -----------------------------------------------------------
+
+def friendly_error(err, lang="banglish", what=""):
+    """One short plain line; never the raw error text."""
+    e = str(err or "")
+    low = e.lower()
+    m = re.search(r"unknown site '([^']*)'\s*\(known:\s*([^)]*)\)", e)
+    if m:
+        name, known = m.group(1), m.group(2).strip()
+        if not known or "none" in known.lower():
+            return say(lang, "'%s' সাইটটা আমি চিনি না। এখনও কোনো সাইট সেট করা নেই।" % name,
+                       "I don't know the site '%s'. No sites are set up yet." % name)
+        return say(lang, "'%s' সাইটটা আমি চিনি না। চেনা সাইট: %s।" % (name, known),
+                   "I don't know the site '%s'. Known sites: %s." % (name, known))
+    if "no keyword suggestions" in low:
+        return say(lang, "এই কীওয়ার্ডের জন্য কোনো আইডিয়া পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করো।",
+                   "I found no keyword ideas for that. Try another phrase.")
+    if re.search(r"all providers failed|http 5\d\d|http 429|rate limit|"
+                 r"no providers|malformed|empty reply|model", low):
+        return say(lang, "এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",
+                   "I can't answer right now. Please try again in a bit.")
+    if re.search(r"not a public address|only http|cannot resolve|"
+                 r"could not (fetch|load|open)|returned http|timed? ?out|connection", low):
+        return say(lang, "সাইটটা খুলতে পারিনি। ঠিকানাটা ঠিক আছে কিনা দেখো, তারপর আবার বলো।",
+                   "I couldn't open that site. Check the address and try again.")
+    if re.search(r"not configured|no token|missing|not connected|"
+                 r"no credentials|setup", low):
+        return say(lang, "এটার জন্য আগে সেটআপ লাগবে। এখনও করা নেই।",
+                   "This needs setup first, and it isn't done yet.")
+    return say(lang, "কাজটা হয়নি। একটু পরে আবার চেষ্টা করো।",
+               "That didn't work. Please try again in a bit.")
+
+
+MODEL_DOWN = ("এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",
+              "I can't answer right now. Please try again in a bit.")
+
+
+# -- clock -----------------------------------------------------------------------
+
+def local_now(cfg=None, now=None):
+    """Aware datetime in the owner's zone (config 'timezone', default
+    Asia/Kolkata; falls back to a fixed +05:30 when tz data is missing)."""
+    name = (cfg or {}).get("timezone") or "Asia/Kolkata"
+    t = now if now is not None else time.time()
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(t, ZoneInfo(name))
+    except Exception:
+        return datetime.fromtimestamp(
+            t, timezone(timedelta(hours=5, minutes=30)))
+
+
+def clock_line(cfg=None, now=None):
+    d = local_now(cfg, now)
+    return d.strftime("%A %d %B %Y, %H:%M ") + (
+        "IST" if (cfg or {}).get("timezone", "Asia/Kolkata") ==
+        "Asia/Kolkata" else (d.tzname() or ""))
+
+
+TRUTH_RULES = (
+    " TRUTH RULES: the current time is %s. Never state a number (page"
+    " speed, FCP, LCP, load time, scores, counts, times) unless it is in"
+    " a tool result in THIS conversation; otherwise say it was not"
+    " measured. Never describe past activity you cannot see in the"
+    " conversation.")
+CHAT_NO_TOOLS = (
+    " In this reply NO tool has run, so never claim you did, ran, started,"
+    " deleted, cleared, restarted or fixed anything.")
+
+NOT_DONE = ("কিছু চালানো বা বদলানো হয়নি। কী করতে চাও একটু পরিষ্কার করে বলো, "
+            "দরকার হলে আগে preview দেখাব।",
+            "Nothing was run or changed. Tell me exactly what you want, "
+            "and I'll show a preview first if it changes anything.")
+NOT_MEASURED = ("এটা আমি এখনো মাপিনি, তাই সংখ্যা বলতে পারছি না। বললে এখনই মেপে দেখাব।",
+                "I haven't measured that yet, so I can't give a number. "
+                "Say the word and I'll measure it now.")
+SHELL_RE = re.compile(
+    r"(?i)(^|\s)(sudo\s+)?(rm\s+-|rm\s+/|reboot\b|shutdown\b|mkfs\b|"
+    r"dd\s+if=|drop\s+database|systemctl\s+(stop|disable)|kill\s+-9)")
+SHELL_REPLY = ("কিছু চালাইনি। সার্ভারে সরাসরি এমন কমান্ড আমি নিজে থেকে চালাই না। "
+               "করতে চাইলে 'vps <host> run <কমান্ড>' লিখো, আগে preview দেখাব, "
+               "তুমি confirm করলে তবেই হবে।",
+               "I ran nothing. I don't run commands like that on the server "
+               "on my own. If you want it, use 'vps <host> run <command>': "
+               "I'll show a preview and only run it after you confirm.")

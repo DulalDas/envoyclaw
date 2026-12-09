@@ -88,3 +88,112 @@ def _at_time(base_epoch, hour_s, minute_s, ampm, default_hour=9):
         raise ValueError("bad time")
     return time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, hour, minute,
                         0, 0, 0, -1))
+
+
+# -- Banglish reminders: "reminder kal 8 tay ..." ---------------------------
+
+REMIND_BN_WORD = re.compile(
+    r"(?i)\b(reminder|remind|mone ?koriye|mone ?korie|alarm)\b")
+_LIST_WORDS = re.compile(
+    r"(?i)\b(list|dekhao|dekhi|show|ki ?ki|koto|cancel|bondho|delete|"
+    r"muche|remove)\b")
+_DAYS = (("porshu", 2), ("parshu", 2), ("kalke", 1), ("kal", 1),
+         ("tomorrow", 1), ("ajke", 0), ("aaj", 0), ("aj", 0), ("today", 0))
+_TIME = re.compile(
+    r"(?i)\b(\d{1,2})(?::(\d{2}))?\s*(tay|tai|ta|te|am|pm)?\b")
+_REL = re.compile(
+    r"(?i)\b(\d+)\s*(minutes?|mins?|ghonta|ghanta|hours?|hrs?|din|days?)\s*"
+    r"(?:por[eo]?|baad|later)\b")
+_DAYPART = (("sokal", "am"), ("bhor", "am"), ("dupur", "noon"),
+            ("bikel", "pm"), ("sondhya", "pm"), ("sondhe", "pm"),
+            ("raat", "pm"), ("rat", "pm"), ("ratre", "pm"))
+_NOISE = re.compile(
+    r"(?i)\b(amake|amar|ekta|ekti|ta|tay|tai|er|jonno|set|koro|kor|dio|dao|"
+    r"dau|de|mone|koriye|korie|reminder|remind|alarm|me|to|at|ke|ki)\b")
+
+
+def _hour24(h, ap, part):
+    if ap in ("am", "pm"):
+        return (h % 12) + (12 if ap == "pm" else 0)
+    if part == "am":
+        return h % 12
+    if part in ("pm",):
+        return (h % 12) + 12 if h < 12 else h
+    if part == "noon":
+        return 12 if h == 12 else (h % 12) + 12 if h < 6 else h
+    if h == 0 or h > 12:
+        return h % 24
+    if h == 12:
+        return 12
+    return h if 6 <= h <= 11 else h + 12  # 1-5 means afternoon
+
+
+def parse_reminder_bn(text, cfg=None, now=None):
+    """Return (run_at_epoch, note, when_text) or (None, reason, None).
+    Times are read in the owner's zone (IST by default)."""
+    from datetime import timedelta
+    from .guard import local_now
+    now = now or time.time()
+    nowdt = local_now(cfg, now)
+    low = text.lower()
+    rest = low
+    m = _REL.search(low)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)
+        secs = n * (60 if unit.startswith("min") else
+                    3600 if unit.startswith(("hour", "hr", "gh")) else DAY)
+        rest = (low[:m.start()] + " " + low[m.end():])
+        note = _clean_note(rest)
+        run = nowdt + timedelta(seconds=secs)
+        return run.timestamp(), note, _when(run)
+    day = None
+    for word, off in _DAYS:
+        mm = re.search(r"\b%s\b" % word, rest)
+        if mm:
+            day = off
+            rest = rest[:mm.start()] + " " + rest[mm.end():]
+            break
+    part = None
+    for word, kind in _DAYPART:
+        mm = re.search(r"\b%s(e|er)?\b" % word, rest)
+        if mm:
+            part = kind
+            rest = rest[:mm.start()] + " " + rest[mm.end():]
+            break
+    tm = None
+    for mm in _TIME.finditer(rest):
+        if mm.group(3) or mm.group(2):
+            tm = mm
+            break
+    if tm is None and day is not None:  # "kal 8 ..." with a bare number
+        mm = _TIME.search(rest)
+        if mm and 0 <= int(mm.group(1)) <= 23:
+            tm = mm
+    if tm is None:
+        return None, "Koto tay mone koriye debo? Somoy ta bolo, jemon " \
+                     "'kal 8 tay'.", None
+    h, mi = int(tm.group(1)), int(tm.group(2) or 0)
+    if h > 24 or mi > 59:
+        return None, "Somoy ta bujhte parlam na. Abar bolo, jemon " \
+                     "'kal 8 tay'.", None
+    hour = _hour24(h, (tm.group(3) or "").lower() if (tm.group(3) or "")
+                   .lower() in ("am", "pm") else None, part)
+    rest = rest[:tm.start()] + " " + rest[tm.end():]
+    base = nowdt.replace(hour=hour % 24, minute=mi, second=0,
+                         microsecond=0) + timedelta(days=day or 0)
+    if base <= nowdt:
+        if day is None:
+            base += timedelta(days=1)
+        else:
+            return None, "Oi somoy to ager. Abar bolo.", None
+    return base.timestamp(), _clean_note(rest), _when(base)
+
+
+def _clean_note(rest):
+    note = _NOISE.sub(" ", rest)
+    note = re.sub(r"[\s,:;.\-]+", " ", note).strip()
+    return note or "reminder"
+
+
+def _when(dt):
+    return dt.strftime("%a %d %b, %I:%M %p") + " IST"

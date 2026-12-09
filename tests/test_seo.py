@@ -123,9 +123,9 @@ class GscTest(unittest.TestCase):
         self.assertNotIn("top:", out)
         self.assertIn("No property", b.handle("o", "gsc queries zzz"))
         b.gsc = gsc.Gsc(env={})
-        self.assertIn("not connected", b.handle("o", "gsc sites"))
+        self.assertIn("সেটআপ", b.handle("o", "gsc sites"))
         self.assertIn("Usage", b.handle("o", "audit"))
-        self.assertIn("could not run", b.handle("o", "audit http://127.0.0.1"))
+        self.assertIn("সাইটটা খুলতে পারিনি", b.handle("o", "audit http://127.0.0.1"))
         self.assertIn("- seo:", b.handle("o", "help"))
         from envoyclaw.assistant.capabilities import Capability
         b.registry.register(Capability("edit", "x", lambda a: "ran",

@@ -137,7 +137,7 @@ class BrainGuardTest(unittest.TestCase):
         self.assertEqual(read(root), NEW)
         self.assertIn("Rolled back", b.handle("o", "rollback " + eid))
         self.assertIn(eid, b.handle("o", "edits"))
-        self.assertIn("could not run", b.handle("o", "edit nosuch a.html :: x"))
+        self.assertIn("nosuch", b.handle("o", "edit nosuch a.html :: x"))
 
 
 if __name__ == "__main__":
