@@ -122,6 +122,12 @@ def propose(home, store, suite, chain, cfg):
             "status": "proof_passed" if ok else "proof_failed",
             "proof": why, "tested_cases": before["total"]}
     _save(home, meta)
+    if ok and cfg.get("auto_apply_tuning"):
+        applied, _ = apply(home, pid, cfg=cfg)
+        if applied:
+            meta = get(home, pid)
+            store.log_change("tuning", pid, "router hints added: " +
+                             " | ".join(new)[:300])
     return meta
 
 
@@ -191,6 +197,10 @@ def revert(home):
 
 
 def format_proposal(meta):
+    if meta["status"] == "applied":
+        return ("Tuning %s applied automatically (test passed: %s).\n"
+                "Added to the router prompt:\n%s\nUndo: revert tuning" % (
+                    meta["id"], meta["proof"], "\n".join(meta["added"])))
     return ("Tuning %s [%s]\nAdds to the router prompt:\n%s\nTest: %s\n"
             "approve tuning %s | reject tuning %s" % (
                 meta["id"], meta["status"], "\n".join(meta["added"]),

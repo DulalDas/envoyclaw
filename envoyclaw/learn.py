@@ -157,7 +157,7 @@ class Learner:
         meta = self._meta(pid)
         if meta["status"] == "applied":
             return False, "already applied"
-        if meta["status"] != "proof_passed":
+        if meta["status"] not in ("proof_passed", "awaiting_owner"):
             return False, "proof has not passed (status: %s)" % meta["status"]
         cfg = load_config(self.home)
         if not (owner_approved or cfg.get("auto_apply_skill_changes")):

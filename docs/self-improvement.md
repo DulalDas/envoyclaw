@@ -109,3 +109,12 @@ broken.
   wrong; a proposed skill edit can be useless. The gates (proof +
   approval + rollback) limit the damage, they do not make every change
   good. Review proposals like you would a junior colleague's PR.
+
+## Autonomy (on by default)
+
+`auto_apply_skill_changes` and `auto_apply_tuning` default to true. A skill
+change applies after its proof commands pass. A prompt tuning applies after
+the regression suite does not get worse AND at least 5 suite cases were
+replayed. Every auto-applied change is logged (`auto_changes` table) and
+listed in the weekly review under "Changes I made to myself this week".
+Turn off: set either key to false in config.json. Undo a tuning: `revert tuning`.

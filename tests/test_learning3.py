@@ -155,7 +155,7 @@ class TuningTest(unittest.TestCase):
 
 class AutoSkillTest(unittest.TestCase):
     def test_three_similar_done_tasks_make_one_proposal(self):
-        t = home({})
+        t = home({"auto_apply_skill_changes": False})
         ledger = Ledger(os.path.join(t.name, "ledger.db"))
         for i in range(3):
             tid = ledger.add_task("backup website files %d" % i)
@@ -167,7 +167,7 @@ class AutoSkillTest(unittest.TestCase):
         made = autoskill.scan(t.name, ledger, learner, None)
         self.assertEqual(len(made), 1)
         meta = learner.proposals()[0]
-        self.assertEqual(meta["status"], "proof_passed")
+        self.assertEqual(meta["status"], "awaiting_owner")
         body = open(os.path.join(learner.proposals_dir, made[0],
                                  "SKILL.md.new")).read()
         self.assertIn("tar czf b.tgz site", body)

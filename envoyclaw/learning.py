@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS task_lessons (
     lesson_id TEXT NOT NULL,
     PRIMARY KEY (task_id, lesson_id)
 );
+CREATE TABLE IF NOT EXISTS auto_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_runs_sender ON runs(sender, ts);
 """
 
@@ -138,6 +145,18 @@ class LearningStore:
         if conn is not None:
             conn.close()
             self._local.conn = None
+
+    # -- log of changes it made to itself ---------------------------------
+
+    def log_change(self, kind, ref, summary):
+        self.db.execute("INSERT INTO auto_changes (ts, kind, ref, summary)"
+                        " VALUES (?,?,?,?)",
+                        (time.time(), kind, ref, summary[:500]))
+        self.db.commit()
+
+    def changes(self, since=0):
+        return [dict(r) for r in self.db.execute(
+            "SELECT * FROM auto_changes WHERE ts>? ORDER BY ts", (since,))]
 
     # -- runs and ratings ---------------------------------------------------
 

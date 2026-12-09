@@ -105,7 +105,16 @@ def scan(home, ledger, learner, chain=None):
             ["grep -q '^name: ' SKILL.md.new",
              "grep -q '^description: ' SKILL.md.new",
              "test $(wc -c < SKILL.md.new) -gt 80"])
-        learner.review_proposal(pid)
+        passed = learner.review_proposal(pid)
+        if passed:
+            # apply_proposal applies by itself only when the config opts in
+            # (auto_apply_skill_changes); otherwise it waits for approval.
+            ok, why = learner.apply_proposal(
+                pid, os.path.join(home, "skills"))
+            if ok:
+                learner.store.log_change(
+                    "skill", pid, "new skill '%s' applied (%s)" % (
+                        name, "proof passed, %d similar tasks" % len(cluster)))
         db.execute("INSERT INTO autoskill_seen (key, ts) VALUES (?, ?)",
                    (key, __import__("time").time()))
         db.commit()

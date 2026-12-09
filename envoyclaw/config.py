@@ -25,6 +25,11 @@ DEFAULTS = {
     "max_workers": 3,
     "owner_numbers": [],
     "owner_telegram_ids": [],
+    # Owner chose full autonomy for self-improvement (2026-12-09). Proof,
+    # the regression-suite gate and rollback still apply. Set either to
+    # false in config.json to go back to approve-first.
+    "auto_apply_skill_changes": True,
+    "auto_apply_tuning": True,
     "default_mode": "goal",  # "goal": plan tasks; "chat": answer directly
     "whatsapp": {"route": "cloud_api"},
 }

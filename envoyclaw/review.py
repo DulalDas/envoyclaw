@@ -54,6 +54,12 @@ def build(home, store, learner=None, now=None):
             lines.append("- model %s: %d/%d calls ok" % (name, ok, n))
     except Exception:
         pass
+    changes = store.changes(since)
+    if changes:
+        lines.append("Changes I made to myself this week:")
+        lines += ["  * [%s] %s" % (c["kind"], c["summary"][:160])
+                  for c in changes]
+        lines.append("  (say 'revert tuning' or 'forget rule <id>' to undo)")
     waiting = []
     if learner is not None:
         for p in learner.proposals():

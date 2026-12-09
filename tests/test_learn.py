@@ -63,10 +63,12 @@ class LearnerTest(unittest.TestCase):
             "found a clearer phrasing",
             ["grep -q 'Better guidance' SKILL.md.new"])
         self.assertTrue(learner.review_proposal(pid))
-        ok, why = learner.apply_proposal(pid, os.path.join(self.home,
-                                                           "skills"))
+        from envoyclaw.config import save_config
+        save_config(self.home, {"auto_apply_skill_changes": False})
+        ok, why = learner.apply_proposal(
+            pid, os.path.join(self.home, "skills"))
         self.assertFalse(ok)
-        self.assertIn("owner", why)  # approval required by default
+        self.assertIn("owner", why)  # approval needed when switched off
 
     def test_bad_proof_blocks_proposal(self):
         learner = Learner(self.home)
