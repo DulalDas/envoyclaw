@@ -79,12 +79,31 @@ ERRORISH = re.compile(
     r"<html|<!doctype|\"error\"\s*:)")
 
 
+def _human_text(t):
+    """False for symbol soup, a lone code fence, or a stray '}{' start:
+    no real words a person could read."""
+    if t.startswith("}{") or t.startswith("}\n{"):
+        return False
+    prose = re.sub(r"```.*?(```|$)", " ", t, flags=re.S).strip()
+    if t.startswith("```") and not re.search(r"[^\W\d_]{2,}", prose):
+        return False  # only a code block, nothing a person can read
+    chars = [c for c in t if not c.isspace()]
+    if not chars:
+        return False
+    alnum = sum(1 for c in chars if c.isalnum())
+    if alnum / float(len(chars)) < 0.3:
+        return False
+    return True
+
+
 def sane_model_text(text):
     """The text, or None when it is empty/garbage for a human reader."""
     if not isinstance(text, str) or not text.strip():
         return None
     t = text.strip()
     if ERRORISH.search(t[:600]):
+        return None
+    if not _human_text(t):
         return None
     if t[0] in "{[":
         try:

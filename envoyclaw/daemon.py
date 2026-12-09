@@ -387,6 +387,10 @@ class Daemon:
                 daemon=True).start()
             print("envoyd: telegram polling (owners: %d)"
                   % len(self.config.get("owner_telegram_ids", [])))
+            try:
+                self.brain.resume_build()  # a build cut off by a restart
+            except Exception as e:
+                print("[resume build error: %s]" % type(e).__name__)
         print("envoyd up, tick every %ds" % interval)
         while True:
             try:

@@ -22,6 +22,8 @@ Commands the brain understands:
                                    the model with recent context)
 """
 
+import json
+import os
 import re
 import threading
 import time
@@ -670,22 +672,79 @@ class Brain:
                 self.home, self._cfg, chain=self._model())
         return self._builder
 
-    def _build(self, arg):
+    BUILD_EXPIRY = 6 * 3600
+
+    def _build_file(self):
+        return os.path.join(self.home, "pending_build.json")
+
+    def _save_build(self, request, attempts=0):
+        try:
+            fd = os.open(self._build_file() + ".tmp",
+                         os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump({"request": request, "ts": time.time(),
+                           "attempts": attempts}, f)
+            os.replace(self._build_file() + ".tmp", self._build_file())
+        except OSError:
+            pass
+
+    def _load_build(self):
+        try:
+            with open(self._build_file()) as f:
+                rec = json.load(f)
+            if isinstance(rec, dict) and isinstance(rec.get("request"), str):
+                return rec
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def _clear_build(self):
+        try:
+            os.remove(self._build_file())
+        except OSError:
+            pass
+
+    def resume_build(self):
+        """After a restart: a build that was running was cut off. Resume
+        it once automatically; if it was already resumed once, tell him
+        and drop it. Returns 'resumed', 'asked' or None."""
+        rec = self._load_build()
+        if rec is None:
+            return None
+        if time.time() - rec.get("ts", 0) > self.BUILD_EXPIRY:
+            self._clear_build()
+            return None
+        if int(rec.get("attempts", 0)) >= 1:
+            self._clear_build()
+            self._notify("আপডেটের জন্য build থেমে গেছে, আবার দাও।")
+            return "asked"
+        self._save_build(rec["request"], attempts=1)
+        self._notify("আপডেটের জন্য build থেমে গেছে। একবার আবার শুরু করছি, "
+                     "১০ মিনিটের মতো লাগতে পারে।")
+        self._build(rec["request"], resume=True)
+        return "resumed"
+
+    def _build(self, arg, resume=False):
         """Start the self-build loop in the background; the result (a
-        preview, or why it stopped) is sent when it is ready."""
+        preview, or why it stopped) is sent when it is ready. The request
+        is saved to disk until it finishes, so a restart can resume it."""
         if not arg.strip():
             return "কী বানাতে হবে, সহজ করে লিখো।"
         if self._build_thread is not None and self._build_thread.is_alive():
             return "আরেকটি কাজ চলছে। শেষ হলে জানাব।"
+        if not resume:
+            self._save_build(arg.strip())
 
         def work():
             try:
                 self._notify(self.builder.build(arg.strip(), self.editor))
             except Exception:
                 self._notify("কাজটি থেমেছে। কিছু পাঠানো হয়নি। আবার চেষ্টা করো।")
+            self._clear_build()
         self._build_thread = threading.Thread(target=work, daemon=True)
         self._build_thread.start()
         return ("কাজ শুরু করেছি। কোড লিখে পরীক্ষা করব, তারপর preview দেব। "
+                "বড় model, ১০ মিনিটের মতো লাগতে পারে। "
                 "তুমি 'yes' না বলা পর্যন্ত কিছু live হবে না।")
 
     @property
