@@ -54,6 +54,17 @@ def _site_url(low, hints):
     return None
 
 
+ALL_OK = re.compile(r"(?i)\b(sob|all|every|sab)\b.*\b(sites?|site ?gul\w*|"
+                    r"website ?s?)\b.*\b(thik|ok|up|down|cholche|chalu|"
+                    r"working|health)\b|\b(sites?|site ?gul\w*)\b.*\b("
+                    r"thik ache|sob thik|all ok|all up|all good)\b")
+BRIEFING = re.compile(r"(?i)\b(briefing|morning report|daily report|"
+                      r"subah ka report|aajker report|sokaler report|"
+                      r"report dao|report de)\b")
+WATCH = re.compile(r"(?i)^\s*(watch|monitor|nojor rakho|dhekho|dekho)\s+"
+                   r"([a-z0-9.-]+\.[a-z]{2,10})\s*$")
+
+
 def match(text, hints=None):
     """Canonical command text, or None when no everyday phrase fits."""
     t = (text or "").strip()
@@ -71,6 +82,14 @@ def match(text, hints=None):
                                              m.group(3).strip())
     if HELP.search(low):
         return "help"
+    if BRIEFING.search(low) and len(words) <= 6:
+        return "monitor briefing"
+    if ALL_OK.search(low) and not URL.search(low):
+        return "monitor check"
+    m = re.match(r"(?i)^\s*(watch|monitor|nojor rakho)\s+([a-z0-9.-]+\."
+                 r"[a-z]{2,10})\s*$", t)
+    if m:
+        return "monitor add " + m.group(2)
     has_url = bool(URL.search(low))
     site_url = _site_url(low, hints or {})
     if UP.search(low) and (has_url or site_url):

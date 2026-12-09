@@ -222,6 +222,36 @@ class Daemon:
         except Exception as e:
             print("[suggest error: %s]" % type(e).__name__)
 
+    def _monitor_tick(self, now=None):
+        """Site checks, alerts and the morning briefing, in a background
+        thread so a slow site never delays the daemon's other work."""
+        import threading
+        from .assistant import monitor as monitor_mod
+        if getattr(self, "_monitor_busy", False):
+            return
+        mon = monitor_mod.Monitor(self.home, self.config,
+                                  now=(lambda: now) if now else None)
+        if not (mon.due() or mon.briefing_due()):
+            return
+        self._monitor_busy = True
+
+        def work():
+            try:
+                if mon.briefing_due():
+                    mon.mark_briefing()
+                    self.notify_owners(mon.briefing(fresh=True))
+                else:
+                    for msg in mon.check_all():
+                        self.notify_owners(msg)
+            except Exception as e:
+                print("[monitor error: %s]" % type(e).__name__)
+            finally:
+                self._monitor_busy = False
+        if now is not None:  # tests: run inline
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
     def tick(self, now=None):
         master = Master(self.home, chain=self.brain.chain)
         try:
@@ -230,6 +260,10 @@ class Daemon:
             master.close()
         self._daily_qc(now)
         self._periodic(now)
+        try:
+            self._monitor_tick(now)
+        except Exception as e:
+            print("[monitor tick error: %s]" % type(e).__name__)
         sched = Scheduler(self.home)
         due = sched.due(now)
         sched.close()

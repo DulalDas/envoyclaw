@@ -50,6 +50,7 @@ from . import hostadmin as hostadmin_mod
 from . import health as health_mod
 from . import converse
 from . import intents as intents_mod
+from . import monitor as monitor_mod
 
 HELP = (
     "Just write normally, in Bangla or English: 'amar site gulor list de',"
@@ -151,6 +152,10 @@ class Brain:
             "k=v] | schedule daily HH:MM :: run <site> <flow>: login, "
             "signup, forms, posts, profiles (captchas are handed to you)",
             self._flow))
+        self.registry.register(Capability(
+            "monitor", "monitor status | check | briefing | add <url> | "
+            "remove <url>: watch my sites, alerts and the morning briefing",
+            self._monitor))
         self.registry.register(Capability(
             "sites", "sites: list the sites and servers I know about",
             lambda a: self._sites_text()))
@@ -566,6 +571,22 @@ class Brain:
             self.browser, self._model(), arg,
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
+
+    def _monitor(self, arg):
+        m = monitor_mod.Monitor(self.home, self._cfg)
+        parts = arg.split(None, 1)
+        sub = parts[0].lower() if parts else "status"
+        if sub == "add" and len(parts) > 1:
+            return m.add(parts[1])
+        if sub == "remove" and len(parts) > 1:
+            return m.remove(parts[1])
+        if sub == "briefing":
+            return m.briefing(fresh=True)
+        if sub == "check":
+            alerts = m.check_all()
+            return (m.status() + ("\n" + "\n".join(alerts) if alerts
+                                  else ""))
+        return m.status()
 
     def _sites_text(self):
         cfg = self._cfg

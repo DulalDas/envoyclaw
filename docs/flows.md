@@ -33,3 +33,15 @@ data-analysis, email-drafting, meeting-notes, website-health-check
 Hosting config: `vps_hosts` {name: {host, user, port, key_path}},
 `cpanel_sites` {name: {host, user, port, token_env}}. Changes are
 previewed and need `confirm <id>`; deletes need a backup in the last 24h.
+
+## Monitoring and the morning briefing
+`monitor status | check | briefing | add <url> | remove <url>` (or just
+"sob site thik ache?", "morning briefing dao"). Config (all optional):
+"monitor": {"sites": ["calculatr", "gotrek.world"], "interval_minutes": 10,
+"briefing_time": "08:00", "tz_offset_minutes": 330, "enabled": true,
+"briefing": true}. Without "sites" it watches his known sites. A failure
+is re-checked 20s later before an alert; DOWN alerts once, reminds every
+3h, then BACK UP; SSL under 14 days warns once a day. 401/403/429 are
+treated as bot-blocking, not outages. Search Console numbers appear when
+it is connected (docs/search-console-setup.md); visitor counts need an
+analytics source and are reported as not connected.
