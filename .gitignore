@@ -10,3 +10,8 @@ dist/
 *.db-journal
 .envoyclaw/
 .coverage
+
+# Browser profile artifacts must never enter the repository.
+.cache/
+.config/google-chrome/
+.local/share/

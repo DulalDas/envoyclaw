@@ -595,21 +595,19 @@ class Brain:
         """Start the self-build loop in the background; the result (a
         preview, or why it stopped) is sent when it is ready."""
         if not arg.strip():
-            return "Usage: build <the feature, in plain words>"
+            return "কী বানাতে হবে, সহজ করে লিখো।"
         if self._build_thread is not None and self._build_thread.is_alive():
-            return "I am already building something; I will tell you when " \
-                   "it is ready."
+            return "আরেকটি কাজ চলছে। শেষ হলে জানাব।"
 
         def work():
             try:
                 self._notify(self.builder.build(arg.strip(), self.editor))
-            except Exception as e:
-                self._notify("Build stopped: %s" % type(e).__name__)
+            except Exception:
+                self._notify("কাজটি থেমেছে। কিছু পাঠানো হয়নি। আবার চেষ্টা করো।")
         self._build_thread = threading.Thread(target=work, daemon=True)
         self._build_thread.start()
-        return ("Kaj shuru korechi (build). Code likhbo, test chalabo, "
-                "tarpor tomake preview dekhabo. Tumi 'yes' na bola porjonto "
-                "kichu push hobe na.")
+        return ("কাজ শুরু করেছি। কোড লিখে পরীক্ষা করব, তারপর preview দেব। "
+                "তুমি 'yes' না বলা পর্যন্ত কিছু live হবে না।")
 
     @property
     def browser(self):

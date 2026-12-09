@@ -69,6 +69,11 @@ class BuildError(IOError):
     pass
 
 
+class ReviewError(BuildError):
+    """A staged-file policy check failed; never ask the model to repair it."""
+    pass
+
+
 def safe_name(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24] or "x"
 
@@ -131,6 +136,41 @@ def _run(args, cwd, env=None, timeout=120):
     except OSError as e:
         return 127, "could not run %s: %s" % (args[0], e)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|password|secret)"
+               r"\s*[:=]\s*['\"]?[A-Za-z0-9_./+=-]{12,}"),
+)
+MAX_STAGED_BYTES = 1_000_000
+
+
+def review_staged_paths(paths):
+    """Deterministic review gate for staged build output. Return reason or None."""
+    for raw in paths:
+        path = raw.replace("\\", "/")
+        parts = path.split("/")
+        if (not path.startswith(ALLOWED_PREFIXES) or any(
+                part.startswith(".") for part in parts) or
+                path.lower().endswith((".dmp", ".log", ".tmp")) or
+                not path.lower().endswith(ALLOWED_EXT)):
+            return "এতে local বা অনুমোদিত নয় এমন ফাইল আছে। পরিবর্তন থামানো হয়েছে।"
+    return None
+
+
+def review_staged_content(path, content):
+    if len(content) > MAX_STAGED_BYTES:
+        return "একটি ফাইলের আকার খুব বড়। পরিবর্তন থামানো হয়েছে।"
+    if b"\x00" in content:
+        return "একটি ফাইল binary বা local artifact মনে হচ্ছে। পরিবর্তন থামানো হয়েছে।"
+    text = content.decode("utf-8", "replace")
+    if any(pattern.search(text) for pattern in _SECRET_PATTERNS):
+        return "ফাইলে গোপন key বা password-এর মতো লেখা আছে। পরিবর্তন থামানো হয়েছে।"
+    return None
 
 
 class Builder:
@@ -245,8 +285,7 @@ class Builder:
                     [{"role": "user", "content": asked}],
                     max_tokens=tokens)
             except ProviderError as e:
-                raise BuildError("the model did not give usable output "
-                                 "(%s)" % type(e).__name__)
+                raise BuildError("model থেকে ব্যবহারযোগ্য উত্তর আসেনি।")
             data, problem = self._parse(reply)
             if data is not None:
                 return data
@@ -319,14 +358,13 @@ class Builder:
         for f in files:
             if not isinstance(f, dict) or not isinstance(
                     f.get("content"), str):
-                raise BuildError("bad file entry from the model")
+                raise BuildError("মডেল থেকে ফাইলের তথ্য ঠিকভাবে আসেনি।")
             path = check_path(f.get("path", ""), self.prefixes)
             if len(f["content"].encode()) > MAX_FILE_BYTES:
-                raise BuildError("%s is too big" % path)
+                raise BuildError("একটি ফাইলের আকার বেশি।")
             clean.append((path, f["content"]))
         if not any(p.startswith("tests/") for p, _ in clean):
-            raise BuildError("no tests included; every feature needs "
-                             "tests")
+            raise BuildError("পরিবর্তনের সঙ্গে test ফাইল নেই।")
         for path, content in clean:
             full = os.path.join(self.work, path)
             os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -336,13 +374,28 @@ class Builder:
         return [p for p, _ in clean]
 
     # -- checks ------------------------------------------------------------
-    def guard(self):
-        self.git("add", "-A")
-        diff = self.git("diff", "--cached", "-U0", "HEAD")
-        problems = scan_diff(diff)
+    def guard(self, paths):
+        """Stage only build-written paths, then review staged paths/content."""
+        if not paths:
+            raise BuildError("কোনো ফাইল তৈরি হয়নি।")
         self.git("reset", "-q")
-        if problems:
-            raise BuildError("guardrails: " + "; ".join(problems[:4]))
+        try:
+            reason = review_staged_paths(paths)
+            if reason:
+                raise ReviewError(reason)
+            self.git("add", "--", *paths)
+            diff = self.git("diff", "--cached", "-U0", "HEAD")
+            problems = scan_diff(diff)
+            if problems:
+                raise ReviewError("নিরাপত্তা যাচাইয়ে সমস্যা হয়েছে।")
+            for path in paths:
+                staged = self.git("show", ":" + path).encode("utf-8")
+                reason = review_staged_content(path, staged)
+                if reason:
+                    raise ReviewError(reason)
+        except BuildError:
+            self.git("reset", "-q", check=False)
+            raise
 
     def tests(self):
         env = scrubbed_env(self.work)
@@ -359,11 +412,14 @@ class Builder:
         """Run the whole loop. Returns the preview text for him, or a
         plain failure message. Never pushes anything."""
         if not self.lock.acquire(blocking=False):
-            return "I am already building something; wait for that one."
+            return "আরেকটি কাজ চলছে। শেষ হলে জানাব।"
         try:
             return self._build(feature, editor)
         except BuildError as e:
-            return "Build stopped, nothing changed anywhere: %s" % e
+            detail = str(e)
+            if not any(ord(c) > 127 for c in detail):
+                detail = "আবার চেষ্টা করতে নতুন করে বলো।"
+            return "কাজটি নিরাপদে থেমেছে, কিছু live বা পাঠানো হয়নি। %s" % detail
         finally:
             self.lock.release()
 
@@ -383,9 +439,14 @@ class Builder:
             try:
                 self.git("reset", "-q", "--hard", base)
                 self.git("clean", "-fdq")
-                self.apply_files(data)
-                self.guard()
+                written_paths = self.apply_files(data)
+                self.guard(written_paths)
                 ok, out, count = self.tests()
+            except ReviewError:
+                self.git("reset", "-q", check=False)
+                self.git("reset", "-q", "--hard", base, check=False)
+                self.git("clean", "-fdq", check=False)
+                raise
             except BuildError as e:
                 ok, out, count = False, str(e), 0
             if ok:
@@ -394,29 +455,24 @@ class Builder:
             if rounds > FIX_ROUNDS:
                 self.git("reset", "-q", "--hard", base, check=False)
                 self.git("clean", "-fdq", check=False)
-                return ("I could not get this green after %d fix "
-                        "attempts, so nothing is committed or deployed.\n"
-                        "Last failure: %s" % (FIX_ROUNDS,
-                                              out.strip()[-400:]))
+                return ("পরীক্ষায় সমস্যা থাকায় কাজটি থামিয়েছি। কিছু সংরক্ষণ "
+                        "বা পাঠানো হয়নি। আবার চেষ্টা করতে নতুন করে বলো।")
             failure = out
-        self.git("add", "-A")
+        # Stage only files explicitly returned by the model and written above.
+        # Unrelated untracked files may exist in the service user's worktree.
+        self.git("reset", "-q")
+        self.git("add", "--", *written_paths)
         self.git("commit", "-q", "-m", "EnvoyClaw: " + (summary or feature)[:70])
         head = self.git("rev-parse", "HEAD").strip()
-        stat = self.git("diff", "--stat", base, head).strip()
+        changed = len(set(written_paths))
         eid = editor.stage({"kind": "build", "feature": feature,
                             "branch": branch, "base": base, "head": head,
                             "tests": count, "summary": summary})
-        tok = bool(os.environ.get("ENVOYCLAW_GITHUB_TOKEN"))
-        return ("PREVIEW only, nothing pushed or deployed.\n%s\n\n%s\n\n"
-                "Tests: %d passed locally%s.\nChange id %s. Type 'yes' "
-                "(or 'apply %s') to push it to main; CI then tests it "
-                "again and deploys only if green. Ignore it to discard."
-                "%s" % (summary or feature, stat, count,
-                        (", after %d fix round(s)" % rounds) if rounds
-                        else "", eid, eid,
-                        "" if tok else "\nNote: ENVOYCLAW_GITHUB_TOKEN "
-                        "is not set here, so pushing will fail until it "
-                        "is."))
+        summary_bn = summary or feature
+        summary_bn = re.sub(r"(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+", "", summary_bn)
+        return ("কাজের preview তৈরি হয়েছে।\n%s\n%dটি ফাইল বদলেছে, %dটি test পাস করেছে।\n"
+                "yes লিখলে live হবে। এখনো কিছু পাঠানো হয়নি।"
+                % (summary_bn[:180].strip(), changed, count))
 
     # -- approval and undo (called by Editor.apply / rollback) -------------
     def merge(self, rec):
