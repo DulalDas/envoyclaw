@@ -61,7 +61,7 @@ DEFAULT_SITE_HINTS = {
 
 ROUTER_PROMPT = """You route one message from the owner of a personal assistant to tools. Reply with ONE JSON object only:
 {"steps": [{"tool": "<name>", "arg": "<argument>"}]}
-Use 0 to 3 steps. If the message is a short follow-up ("koro", "yes", "ha", "no problem"), look at the recent chat and do what was being discussed. Use {"steps": []} for chit-chat, opinions, general knowledge, or anything no tool helps with.
+Use 0 to 3 steps. If the request is truly ambiguous (a missing site, target or number that no sensible default can fill) and no tool can proceed, reply {"steps": [], "ask": "<ONE short question>"} instead. Never ask when a default works. If the message is a short follow-up ("koro", "yes", "ha", "no problem"), look at the recent chat and do what was being discussed. Use {"steps": []} for chit-chat, opinions, general knowledge, or anything no tool helps with.
 The owner writes Bangla/English mixed (Banglish). He wants the work DONE, so choose tools whenever they help.
 
 Tools:
@@ -113,7 +113,10 @@ def plan(chain, cfg, message, history):
             [{"role": "user", "content": prompt}], max_tokens=300))
     except (ProviderError, ValueError):
         return None
-    steps = []
+    steps = Steps()
+    ask = data.get("ask")
+    if isinstance(ask, str) and ask.strip():
+        steps.ask = ask.strip()[:200]
     for st in (data.get("steps") or [])[:3]:
         if not isinstance(st, dict):
             continue
@@ -121,6 +124,12 @@ def plan(chain, cfg, message, history):
         if tool in ALLOWED and isinstance(arg, str) and arg.strip():
             steps.append((tool, arg.strip()[:500]))
     return steps
+
+
+class Steps(list):
+    """Validated router steps. `.ask` carries the router's one clarifying
+    question when it decided it is truly blocked (steps is then empty)."""
+    ask = None
 
 
 class FailedResult(str):

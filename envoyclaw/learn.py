@@ -30,6 +30,7 @@ import time
 import uuid
 
 from .config import load_config
+from . import autopsy
 from .learning import LearningStore
 from .ledger import FAILED
 from .memory import Memory
@@ -100,9 +101,24 @@ class Learner:
         try:
             ok = task["status"] != FAILED
             self.store.settle_task(task["id"], ok)
+            if not ok:
+                task = self._with_autopsy(task)
             return self.record_lesson(task)
         except Exception:
             return None
+
+    def _with_autopsy(self, task):
+        """Failed task: write the autopsy and put its cause into the
+        task's result so the lesson says WHY, not just that it failed."""
+        from .ledger import Ledger
+        ledger = Ledger(os.path.join(self.home, "ledger.db"))
+        try:
+            rep = autopsy.autopsy(self.home, ledger, task)
+        finally:
+            ledger.close()
+        task = dict(task)
+        task["result"] = "cause=%s. %s" % (rep["cause"], rep["advice"])
+        return task
 
     # -- 2. skill self-improvement -----------------------------------------
 

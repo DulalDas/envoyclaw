@@ -44,6 +44,24 @@ broken.
   against the current router prompt; `evalsuite.gate()` blocks changes
   that break cases that passed.
 
+## Batch 2: habits, memory, failures
+
+- **Preference learner.** Explicit statements ("I prefer ...", "always ...")
+  and his writing language are saved to `profile.md` (plain file) and put in
+  prompts as hints. `profile` lists, `forget pref <id>` removes.
+- **Ask when unsure.** If the router finds the request truly ambiguous it asks
+  ONE short question, remembers the answer, and does not ask the same
+  thing again.
+- **Failure autopsy.** A task that runs out of attempts gets
+  `autopsies/<task>.md` with a rule-based root cause (safety block, no plan,
+  timeout, missing tool, rate limit, bad proof ...). The cause goes into
+  the lesson. `autopsies` lists them.
+- **Ranked memory.** Memory search uses SQLite FTS5 (BM25) with a keyword
+  fallback; the index rebuilds itself when files change.
+- **Nightly consolidation.** Once a day: a journal entry in
+  `memory/journal.md`, exact duplicate notes removed, lesson QC. It never
+  edits a note you wrote.
+
 ## What it does NOT do
 
 - **It does not change its own goals.** The owner sets tasks. The

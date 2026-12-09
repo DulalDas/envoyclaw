@@ -23,12 +23,14 @@ Commands the brain understands:
 """
 
 import re
+import time
 
-from .. import evalsuite, selfeval
+from .. import autopsy, evalsuite, selfeval
 from ..config import load_config
 from ..learn import Learner
 from ..learning import LearningStore, looks_like_correction
 from ..master import Master
+from ..prefs import Prefs
 from ..memory import Memory
 from ..scheduler import Scheduler
 from .reminders import parse_reminder
@@ -97,6 +99,8 @@ class Brain:
         self._history = {}  # sender -> recent (role, content) pairs
         self.learning = LearningStore(home)
         self.suite = evalsuite.Suite(self.learning)
+        self.prefs = Prefs(self.learning)
+        self._pending_q = {}  # sender -> (original request, question, ts)
         self._pending = {}  # sender -> run id awaiting "what did you want?"
         self._fb = {"tools": [], "model": False}
         self._cfg = load_config(home)
@@ -162,6 +166,19 @@ class Brain:
         pending = self._pending.pop(sender, None)
         if pending and text:
             return self._save_correction(sender, pending, text)
+        asked = self._pending_q.pop(sender, None)
+        if asked and text and time.time() - asked[2] < 600 \
+                and not text.lower().startswith(("cancel", "forget")):
+            # He answered my clarifying question: remember it, then do
+            # the original request with the answer attached.
+            self.prefs.remember_answer(asked[1], text)
+            text = "%s (%s)" % (asked[0], text)
+            self._fb["no_ask"] = True
+        else:
+            try:
+                self.prefs.observe(text)
+            except Exception:
+                pass
         if text.lower() in THUMBS_UP:
             run = self.learning.last_run(sender)
             return self.rate(sender, run["id"], 1) if run else "Noted."
@@ -188,6 +205,9 @@ class Brain:
             out.run_id = None
             out.ask_feedback = False
         return out
+
+    def _hints(self, text):
+        return self.learning.rules_block(text) + self.prefs.block()
 
     def _model_or_none(self):
         try:
@@ -239,6 +259,17 @@ class Brain:
                         len(self.learning.rules()),
                         len(self.learning.lessons()), st["up"], st["down"],
                         st["runs"], len(self.suite.cases(1000))))
+        if low == "profile":
+            ps = self.prefs.list()
+            return "\n".join("%s  %s" % (p["id"], p["value"][:120])
+                             for p in ps) or "Nothing learned about you yet."
+        if low.startswith("forget pref "):
+            ok = self.prefs.forget(low.split()[-1])
+            return "Preference removed." if ok else "No preference with that id."
+        if low == "autopsies":
+            rows = autopsy.list_autopsies(self.home)
+            return "\n".join("%s  %-14s %s" % r for r in rows) or \
+                "No failed tasks."
         if low == "suite":
             cs = self.suite.cases(15)
             return "\n".join("%s  %s -> %s" % (
@@ -462,6 +493,17 @@ class Brain:
             return None
         chain = self._model()
         steps = router_mod.plan(chain, self._cfg, text, hist)
+        if steps is not None and not steps:
+            ask = getattr(steps, "ask", None)
+            if ask and not self._fb.get("no_ask"):
+                known = self.prefs.known_answer(ask)
+                if known:
+                    steps = router_mod.plan(
+                        chain, self._cfg, "%s (%s)" % (text, known), hist)
+                else:
+                    self._pending_q[sender] = (text, ask, time.time())
+                    self._fb["model"] = False
+                    return ask
         if not steps:
             return None
         results = router_mod.run_steps(self.registry, steps)
@@ -479,7 +521,7 @@ class Brain:
         else:
             answer = router_mod.synthesize(
                 chain, text, results,
-                extra=self.learning.rules_block(text))
+                extra=self._hints(text))
             if self._cfg.get("self_eval", True):
                 try:
                     note = selfeval.check(
@@ -608,7 +650,7 @@ class Brain:
         hist = self._history.setdefault(sender, [])
         messages = [{"role": "system",
                      "content": SYSTEM_PROMPT + SELF_KNOWLEDGE
-                     + self.learning.rules_block(text)}]
+                     + self._hints(text)}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
         from ..providers import ProviderError

@@ -20,6 +20,7 @@ import time
 
 from .assistant.brain import Brain, is_owner
 from .channels import telegram, webhook, whatsapp
+from . import consolidate
 from .config import load_config
 from .master import Master
 from .scheduler import Scheduler
@@ -162,7 +163,8 @@ class Daemon:
                     last = float(f.read())
             if now - last < 86400:
                 return None
-            res = self.brain.learning.qc(now)
+            res = consolidate.run(self.home, self.brain.learning,
+                                  chain=self.brain._model_or_none(), now=now)
             with open(stamp, "w") as f:
                 f.write(str(now))
             return res

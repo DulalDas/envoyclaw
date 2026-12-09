@@ -21,6 +21,7 @@ import sys
 from .config import load_config
 from .learn import Learner
 from .ledger import Ledger
+from .prefs import Prefs
 from .providers import ProviderChain, ProviderError, parse_json_reply
 from .safety import check_command
 
@@ -98,6 +99,7 @@ def run_task(home, task_id, chain=None):
             extra += ("\nLessons from past tasks (advice, may be wrong):\n"
                       + "\n".join("- " + t for t in texts) + "\n")
         extra += learner.store.rules_block(task["title"])
+        extra += Prefs(learner.store).block()
     except Exception:
         extra = ""  # learning is a bonus, never a blocker
     try:
