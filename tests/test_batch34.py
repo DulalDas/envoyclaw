@@ -229,7 +229,7 @@ class TelegramMediaTest(unittest.TestCase):
             out = b.handle_media("o", "voice", b"x", "audio/ogg", "")
         finally:
             media.transcribe = orig
-        self.assertIn("not by voice", out)
+        self.assertIn("never sent by voice", out)
 
 
 @unittest.skipUnless(os.environ.get("ENVOYCLAW_BROWSER_TEST") and
