@@ -183,7 +183,9 @@ class Brain:
                 self.home, self._cfg, self._admin_pending).handle(a)))
         self.registry.register(Capability(
             "gh", "gh repos|issues|prs|ci <repo>; gh issue <repo> :: "
-            "title | body (preview, then apply)",
+            "title | body; gh commit <repo> <path> :: change; gh revert "
+            "<repo> <sha>; gh deploy <repo> (writes preview first, then "
+            "you type apply)",
             lambda a: self.github.handle(a, self.editor)))
         self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
@@ -560,8 +562,7 @@ class Brain:
         if self._editor is None:
             self._editor = editor_mod.Editor(self.home, self._cfg,
                                              chain=self._model())
-            self._editor.executors["gh_issue"] = lambda r: \
-                self.github.create_issue(r["repo"], r["title"], r["body"])
+            self.github.attach(self._editor)
         return self._editor
 
     @property
@@ -752,7 +753,8 @@ class Brain:
         photo = next((getattr(r, "photo", None)
                       for _, _, _, r in results if getattr(r, "photo", None)),
                      None)
-        if any(t in router_mod.PREVIEW_TOOLS for t, _, _, _ in results):
+        if any(t in router_mod.PREVIEW_TOOLS or txt.startswith("PREVIEW")
+               for t, _, txt, _ in results):
             answer = "\n\n".join(txt for _, _, txt, _ in results)
         else:
             answer = router_mod.synthesize(

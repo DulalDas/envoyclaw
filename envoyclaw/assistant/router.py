@@ -95,6 +95,9 @@ Examples:
 "amar site gulo thik ache?" -> health for each of his sites (up to 3)
 "server er disk bhora na to" -> vps "<host> disk" (his only VPS if one)
 "ei article ta gotrek e post koro" -> flow run <site> post (only if that site has a post flow; else say what is missing)
+"envoyclaw er README te install section add koro" -> gh "commit envoyclaw README.md :: add an install section"
+"oi last commit ta undo koro (sha abc1234)" -> gh "revert envoyclaw abc1234"
+"envoyclaw deploy koro" -> gh "deploy envoyclaw"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 
 Recent chat (context only):

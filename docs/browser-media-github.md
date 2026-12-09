@@ -41,3 +41,14 @@ no voice replies. Limit 8 MB per file.
 creates the issue. Set `ENVOYCLAW_GITHUB_TOKEN` to a fine-grained token
 limited to the repos you want (read, plus Issues write if you want
 issue creation). It never pushes code.
+
+## GitHub writes (batch 6)
+
+`gh commit <repo[@branch]> <path> :: <change>`, `gh revert <repo> <sha>`
+and `gh deploy <repo> [workflow] [branch]` only ever stage a PREVIEW with a
+change id (public repos are flagged). Nothing runs until he types
+`apply <id>`; `rollback <id>` undoes a commit or revert. Writes need a
+fine-grained `ENVOYCLAW_GITHUB_TOKEN` with Contents and Actions write.
+Workflow files and non-text paths cannot be edited from chat. Plain
+language reaches these through the router; approvals are never routed from
+language and are refused on voice.

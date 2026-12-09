@@ -170,6 +170,7 @@ class Editor:
         self.backend_factory = backend_factory or backend_for
         self.url_check = url_check or url_ok
         self.executors = {}
+        self.rollbackers = {}  # kind -> fn(rec) for undoable kinds
         self.dir = os.path.join(home, "edits")
         os.makedirs(self.dir, exist_ok=True)
 
@@ -276,7 +277,8 @@ class Editor:
                 rec["status"] = "failed"
                 self._save(rec)
                 return "Change %s failed: %s" % (eid, e)
-            rec["status"] = "done"
+            rec["status"] = ("applied" if self.rollbackers.get(rec["kind"])
+                             else "done")
             self._save(rec)
             return out
         cfg = self.sites[rec["site"]] if rec["site"] in self.sites else None
@@ -323,6 +325,14 @@ class Editor:
         if rec["status"] != "applied":
             raise EditError("change %s is %s, nothing to roll back"
                             % (eid, rec["status"]))
+        if rec.get("kind"):
+            fn = self.rollbackers.get(rec["kind"])
+            if fn is None:
+                raise EditError("%s cannot be rolled back" % rec["kind"])
+            out = fn(rec)
+            rec["status"] = "rolled_back"
+            self._save(rec)
+            return out
         be = self.backend_factory(self.sites[rec["site"]])
         if sha(be.read(rec["path"])) != rec["new_sha"]:
             raise EditError("the file changed again after this edit; "
