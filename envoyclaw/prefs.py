@@ -84,7 +84,8 @@ class Prefs:
 
     def observe(self, text):
         """Look at one owner message. Returns ids of prefs touched."""
-        text = (text or "").strip()
+        from .assistant import secretscan
+        text = secretscan.redact(text or "").strip()
         if len(text) < 3 or text.startswith("/"):
             return []
         touched = []

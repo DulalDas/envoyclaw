@@ -67,6 +67,43 @@ def language(text):
     return "english"
 
 
+# Banglish verb stems that take apni endings: korechen, bolben, korun.
+_STEMS = ("bol|kor|dekh|par|de|di|ne|ni|niy|diy|giy|khey|piy|as|ash|jan|"
+          "jal|chal|thak|lag|shun|sun|bosh|bos|uth|kha|likh|patha|bujh|"
+          "chinta|bhab|korte")
+
+
+def _polite_fix(m, ending):
+    """One apni verb form -> the tumi form, keeping his capitalisation."""
+    stem = m.group(1)
+    rest = m.group(0)[len(stem):].lower()
+    had_e = rest.startswith("e")
+    out = stem + (("e" + ending) if had_e else ending)
+    return out.capitalize() if m.group(0)[:1].isupper() else out
+
+
+def _polite_chen(m):
+    """korechen -> korecho, bolchen -> bolcho."""
+    return _polite_fix(m, "cho")
+
+
+def _polite_ben(m):
+    """korben -> korbe, parben -> parbe."""
+    return _polite_fix(m, "be")
+
+
+def _polite_un(m):
+    """korun -> koro, bolun -> bolo: the apni imperative is tumi."""
+    return _polite_fix(m, "o")
+
+
+def _polite_en(m):
+    """koren -> koro, bolen -> bolo."""
+    stem = m.group(1)
+    out = stem + "o"
+    return out.capitalize() if m.group(0)[:1].isupper() else out
+
+
 TUMI_RULE = (" HARD RULE: address him as 'tumi' (tomar, tomake), never"
              " 'apni', 'apnar' or 'apnake', in Bangla and Banglish alike."
              " He calls you 'tumi' too, so be warm and informal like a"
@@ -100,7 +137,27 @@ APNI_FIX = ((re.compile(r"\b[Aa]pnar\b"), "tomar"),
             (re.compile(r"\bতুই\b"), "তুমি"),
             (re.compile(r"\bতোর\b"), "তোমার"),
             (re.compile(r"\bতোকে\b"), "তোমাকে"),
-            (re.compile(r"\bতোরা\b"), "তোমরা"))
+            (re.compile(r"\bতোরা\b"), "তোমরা"),
+            # apni verb forms in Banglish: korechen, bolben, korun, ...
+            (re.compile(r"(?i)\b(%s)(?:e)?chen\b" % _STEMS), _polite_chen),
+            (re.compile(r"(?i)\b(%s)(?:e)?ben\b" % _STEMS), _polite_ben),
+            (re.compile(r"(?i)\b(%s)un\b" % _STEMS), _polite_un),
+            (re.compile(r"(?i)\b(%s)en\b" % _STEMS), _polite_en),
+            (re.compile(r"(?i)\bdun\b"), "dao"),
+            (re.compile(r"(?i)\bnen\b"), "nao"),
+            # apni verb forms in Bangla script
+            (re.compile(r"করেছেন"), "করেছ"),
+            (re.compile(r"করবেন"), "করবে"),
+            (re.compile(r"করুন"), "করো"),
+            (re.compile(r"করছেন"), "করছো"),
+            (re.compile(r"বলেছেন"), "বলেছ"),
+            (re.compile(r"বলবেন"), "বলবে"),
+            (re.compile(r"বলুন"), "বলো"),
+            (re.compile(r"দেখুন"), "দেখো"),
+            (re.compile(r"দিয়েছেন"), "দিয়েছ"),
+            (re.compile(r"পারেন"), "পারো"),
+            (re.compile(r"দিচ্ছেন"), "দিচ্ছো"),
+            (re.compile(r"আসুন"), "আসো"))
 APNI_ASK = re.compile(r"(?i)\bapni\s+bol(o|un)?\s*(ebar|ekhon)?\s*$")
 ADDRESS_FILE = "address_form.txt"
 
@@ -229,6 +286,9 @@ class HistoryStore:
         return list(self._d.get(sender, []))
 
     def add(self, sender, user, assistant):
+        from . import secretscan
+        user = secretscan.redact(user)
+        assistant = secretscan.redact(assistant)
         with self._lock:
             h = self._d.setdefault(sender, [])
             h.append(("user", user[:self.max_chars]))

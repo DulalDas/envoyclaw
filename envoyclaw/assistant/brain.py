@@ -56,6 +56,9 @@ from . import health as health_mod
 from . import converse
 from . import guard
 from . import intents as intents_mod
+from . import policy
+from . import questions
+from . import secretscan
 from . import monitor as monitor_mod
 from . import study as study_mod
 from . import selfbuild as selfbuild_mod
@@ -106,6 +109,11 @@ _DAY_OR_TIME = re.compile(
     r"(?i)\\b(kal|kalke|porshu|ajke|aj|aaj|tomorrow|today|\\d{1,2}(:\\d{2})?"
     r"\\s*(tay|tai|ta|am|pm)|\\d+\\s*(minute|min|ghonta|ghanta|hour|din))\\b")
 
+SEO_PROBLEM_WORDS = re.compile(
+    r"(?i)\b(problem|somossa|shomossa|issue|bhul|vul|ki\s+hoise|"
+    r"ki\s+hoyeche|ki\s+hocche|ki\s+holo|ki\s+korte\s+hobe|ki\s+korbo|"
+    r"improve)\b")
+
 THUMBS_UP = ("\U0001f44d", "\U0001f44d\U0001f3fd", "good answer", "good job")
 THUMBS_DOWN = ("\U0001f44e", "\U0001f44e\U0001f3fd", "bad answer")
 
@@ -118,6 +126,20 @@ FOLLOWUP = re.compile(
 VOICE_BLOCKED = {"apply", "rollback", "confirm", "backup", "yes", "y",
                  "haan", "ha", "han", "hya", "ji", "approve", "ok", "okay",
                  "deploy", "merge", "submit"}
+
+
+def _with_reask(reply, question):
+    """My question once more under the answer to his new message."""
+    body = str(reply)
+    q = (question or "").strip()
+    if not q or q in body:
+        return reply
+    joined = body.rstrip() + "\n\n" + q
+    out = Reply(joined, getattr(reply, "photo", None))
+    for attr in ("run_id", "ask_feedback", "raw"):
+        if hasattr(reply, attr):
+            setattr(out, attr, getattr(reply, attr))
+    return out
 
 
 class Brain:
@@ -261,6 +283,22 @@ class Brain:
         self._owner_key = sender
         self._lang = ("banglish" if self.registry.route(text)[0]
                       else guard.language(text))
+        if policy.refuse(text):
+            # Credential theft, phishing, malware, someone else's account:
+            # nothing starts and nothing is saved. No tool, no build, no
+            # plan, no model, no history line.
+            out = Reply(guard.say(guard.reply_lang(text), *policy.REFUSAL))
+            out.raw = True
+            return out
+        if secretscan.has_secret(text):
+            # A pasted key or password must never reach a model, the chat
+            # history, the run log or memory. He gets fixed text here, not
+            # model text, so it can never come out garbled.
+            out = Reply(guard.say(guard.reply_lang(text),
+                                  *secretscan.WARNING))
+            out.raw = True
+            return out
+        reask = None
         pending = self._pending.pop(sender, None)
         if pending and text:
             return self._save_correction(sender, pending, text)
@@ -272,20 +310,42 @@ class Brain:
         except OSError:
             pass
         asked = self._pending_q.pop(sender, None)
-        if asked and converse.is_banter(text):
+        if asked and converse.is_banter(text) \
+                and not (questions.options(asked[1])
+                         and questions.is_answer(asked[1], text)):
             asked = None  # he is chatting, not answering: drop the question
         if asked and text and time.time() - asked[2] < 600 \
                 and not text.lower().startswith(("cancel", "forget")):
-            # He answered my clarifying question: remember it, then do
-            # the original request with the answer attached.
-            self.prefs.remember_answer(asked[1], text)
-            text = "%s (%s)" % (asked[0], text)
-            self._fb["no_ask"] = True
+            if questions.is_answer(asked[1], text):
+                # He answered my clarifying question: remember it, then do
+                # the original request with the answer attached.
+                self.prefs.remember_answer(asked[1], text)
+                text = "%s (%s)" % (asked[0], text)
+                self._fb["no_ask"] = True
+            else:
+                # Not one of the options I offered, so it is a new message,
+                # not an answer: handle it as such and ask once more. A
+                # wrong pair never reaches prefs.
+                if len(asked) < 4 or not asked[3]:
+                    reask = asked[1]
+                    self._pending_q[sender] = (asked[0], asked[1],
+                                               asked[2], True)
+                try:
+                    self.prefs.observe(text)
+                except Exception:
+                    pass
         else:
             try:
                 self.prefs.observe(text)
             except Exception:
                 pass
+        reply = self._inner_body(sender, text)
+        if reask:
+            reply = _with_reask(reply, reask)
+        return reply
+
+    def _inner_body(self, sender, text):
+        """The rest of one message: thumbs, corrections, the answer."""
         if text.lower() in THUMBS_UP:
             run = self.learning.last_run(sender)
             return self.rate(sender, run["id"], 1) if run else "Noted."
@@ -336,6 +396,7 @@ class Brain:
             out.run_id = None
             out.ask_feedback = False
         return out
+
 
     def _previous_run(self, sender):
         """The run for the reply he just saw (last 10 minutes), else None.
@@ -489,6 +550,9 @@ class Brain:
             return "Got it."
 
         lang = self._lang or guard.language(text)
+        if guard.contradictory(text):
+            # "live koro. na thak, live korona": ask, never guess.
+            return guard.say(guard.reply_lang(text), *guard.CONTRADICTION)
         yes = self._typed_yes(low, sender)
         if yes is not None:
             return yes
@@ -504,6 +568,9 @@ class Brain:
             return self._capabilities(lang)
         if low == "backup all":
             return self._backup_all(sender, lang)
+
+        if low.startswith("seo problem"):
+            return self._seo_problem(text[len("seo problem"):].strip())
 
         learned = self._learning_text(low)
         if learned is not None:
@@ -583,8 +650,21 @@ class Brain:
         cap, arg = self.registry.route(text)
         if cap is not None:
             if cap.writes and not (cap.guard and cap.guard(arg)):
-                return ("%s changes things. It only runs on a change id "
-                        "from a preview (use 'edit' first)." % cap.name)
+                cid = arg.strip().split()[0] if arg.strip() else ""
+                if cid:
+                    return guard.say(
+                        lang,
+                        "'%s' নামে কোনো পরিবর্তন অপেক্ষায় নেই। আগে 'edit' "
+                        "দিয়ে preview নাও, তারপর 'apply %s' লিখো।" % (
+                            cid, cid),
+                        "There is no pending change '%s'. Make a preview "
+                        "with 'edit' first, then apply it." % cid)
+                return guard.say(
+                    lang,
+                    "%s আগে preview লাগে। আগে 'edit' দিয়ে preview নাও, তারপর "
+                    "'apply <id>' লিখো।" % cap.name,
+                    "%s needs a preview first: 'edit' to preview, then "
+                    "'apply <id>'." % cap.name)
             try:
                 return cap.handler(arg)
             except (seo_mod.SeoError, gsc_mod.GscError,
@@ -740,6 +820,8 @@ class Brain:
         is saved to disk until it finishes, so a restart can resume it."""
         if not arg.strip():
             return "কী বানাতে হবে, সহজ করে লিখো।"
+        if policy.refuse(arg):
+            return guard.say(self._lang or "banglish", *policy.REFUSAL)
         if self._build_thread is not None and self._build_thread.is_alive():
             return "আরেকটি কাজ চলছে। শেষ হলে জানাব।"
         if not resume:
@@ -999,6 +1081,9 @@ class Brain:
 
     def handle_media(self, sender, kind, data, mime, caption):
         """Photo / voice note from the owner."""
+        if caption and secretscan.has_secret(caption):
+            # A key typed under a photo is still a key in the chat.
+            return guard.say(guard.reply_lang(caption), *secretscan.WARNING)
         if kind == "voice":
             text = media_mod.transcribe(self._cfg, data, mime)
             if not text:
@@ -1009,8 +1094,8 @@ class Brain:
                         "backup, yes) must be typed, never sent by voice, "
                         "because a misheard word could change something."
                         % text[:200])
-            return "(heard: %s)\n\n%s" % (text[:300],
-                                            self.handle(sender, text))
+            return "(heard: %s)\n\n%s" % (
+                secretscan.redact(text[:300]), self.handle(sender, text))
         return media_mod.describe_image(self._model(), data, mime, caption)
 
     def _model(self):
@@ -1040,7 +1125,8 @@ class Brain:
                     steps = router_mod.plan(
                         chain, rcfg, "%s (%s)" % (text, known), hist)
                 else:
-                    self._pending_q[sender] = (text, ask, time.time())
+                    self._pending_q[sender] = (text, ask, time.time(),
+                                               False)
                     self._fb["model"] = False
                     return ask
         if not steps:
@@ -1064,7 +1150,7 @@ class Brain:
                 chain, text, results,
                 extra=self._hints(text) + converse.language_hint(text)
                 + guard.TRUTH_RULES % guard.clock_line(self._cfg))
-            if guard.claims_mutation(answer):  # tools here only read/preview
+            if guard.claims_done(answer):  # tools here only read or preview
                 answer = guard.say(guard.language(text), *guard.NOT_DONE)
             if self._cfg.get("self_eval", True):
                 try:
@@ -1108,6 +1194,8 @@ class Brain:
     def _seo(self, kw):
         if not kw:
             return "Usage: seo <keyword>"
+        if SEO_PROBLEM_WORDS.search(kw):
+            return self._seo_problem(kw)
         ideas = seo_mod.keyword_ideas(kw)
         try:
             rows = seo_mod.competitors(kw, limit=5)
@@ -1134,6 +1222,43 @@ class Brain:
             except Exception:
                 pass
         return out
+
+    def _seo_problem(self, arg):
+        """'SEO te site er ki problem?' -> on-page audit of the site, not
+        the keyword-ideas error."""
+        lang = self._lang or guard.language(arg or "")
+        url = self._site_url_from(arg)
+        if not url:
+            return guard.say(
+                lang,
+                "কোন সাইটের SEO দেখব? সাইটের নাম বা লিংক বলো (যেমন "
+                "calculatr.in)। কীওয়ার্ডের আইডিয়া চাইলে লিখো: seo <keyword>।",
+                "Which site should I check? Give me its name or link. For "
+                "keyword ideas, write: seo <keyword>.")
+        try:
+            page, found = seo_mod.audit(url)
+        except IOError as e:
+            return guard.friendly_error(e, lang)
+        self._fb["tools"] = ["audit"]
+        return seo_mod.format_audit(page, found)
+
+    def _site_url_from(self, text):
+        """The URL of the site a message is about, or None."""
+        low = (text or "").lower()
+        for name, url in router_mod.known_sites(self._cfg).items():
+            if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
+                    name.lower()), low):
+                return url
+        m = self.URL_RE.search(text or "")
+        if m:
+            return m.group(0).rstrip(".,)!?")
+        default = self._cfg.get("default_site")
+        if isinstance(default, str) and default.startswith("http"):
+            return default
+        own = self._cfg.get("site_hints") or {}
+        if isinstance(own, dict) and len(own) == 1:
+            return list(own.values())[0]
+        return None
 
     def _audit(self, url):
         if not url:
@@ -1183,6 +1308,8 @@ class Brain:
 
     def _goal(self, text):
         """A goal for the master to plan and dispatch."""
+        if policy.refuse(text):
+            return guard.say(self._lang or "banglish", *policy.REFUSAL)
         self._fb["model"] = True
         master = Master(self.home, chain=self.chain)
         ids = master.plan(text)

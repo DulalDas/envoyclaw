@@ -38,6 +38,42 @@ GSC_RANK_Q = re.compile(
     r"(?i)\bgoogle\b.*\b(koto|kon|kemon|what|which)\b.*\b(number|"
     r"position|rank\w*|ache)\b|\b(koto|kon)\s*(number|position)\b.*"
     r"\bgoogle\b")
+GH_DEPLOY = re.compile(r"(?i)\bdeploy\b")
+GH_ASK = re.compile(
+    r"(?i)\b(koro|kor|kore\s+dao|korte|start|chalao|chalu|please|dao|dau)\b")
+GH_QUESTION = re.compile(
+    r"(?i)\b(hoyeche|hoyechhe|hoyni|keno|kivabe|kibhabe|kobe|status|"
+    r"ki\s+holo|ki\s+hoise|ki\s+hoyeche)\b")
+GH_STOP = frozenset("""
+site sites website app eta ota ei oi ta ti sob all koro kor korte kore
+please abar aaj kal main branch code jodi ekhon gh github repo repository
+te e hoyeche hoyni keno kivabe ki how what the a an is it to do me my
+server vps deploy chalu start korte hobe dao
+""".split())
+
+SEO_PROBLEM = re.compile(
+    r"(?i)\bseo\b[^.\n]{0,40}\b(problem|somossa|shomossa|issue|bhul|vul|"
+    r"ki\s+hoise|ki\s+hoyeche|ki\s+hocche|ki\s+holo|ki\s+korte\s+hobe|"
+    r"ki\s+korbo|improve|keno)\b|"
+    r"\b(problem|somossa|shomossa|issue)\b[^.\n]{0,40}\bseo\b")
+
+
+def _repo_for_deploy(low):
+    """The repo name in "github e envoyclaw repo te deploy koro"."""
+    m = re.search(r"(?i)\b([a-z0-9][a-z0-9_.-]{1,40})\s+(?:repo|repository)"
+                  r"\b", low)
+    if m and m.group(1).lower() not in GH_STOP:
+        return m.group(1)
+    m = re.search(r"(?i)\b(?:repo|repository)\s+([a-z0-9][a-z0-9_.-]{1,40})"
+                  r"\b", low)
+    if m and m.group(1).lower() not in GH_STOP:
+        return m.group(1)
+    for word in reversed(re.findall(r"[a-z0-9][a-z0-9_.-]{1,40}", low)):
+        if word not in GH_STOP:
+            return word
+    return None
+
+
 BACKUP_ALL = re.compile(
     r"(?i)\bbackup\b.*\b(sob|shob|all|every|sab)\b.*\b(sites?|"
     r"site ?gul\w*|website\w*)\b|\b(sob|shob|all|every|sab)\b.*\b(sites?"
@@ -113,6 +149,14 @@ def match(text, hints=None):
             if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
                     name.lower()), low) and "." not in name:
                 return "gsc queries " + name
+    if GH_DEPLOY.search(low) and GH_ASK.search(low) \
+            and not GH_QUESTION.search(low):
+        repo = _repo_for_deploy(low)
+        if repo:
+            return "gh deploy " + repo
+    if SEO_PROBLEM.search(low):
+        url = _site_url(low, hints or {})
+        return "seo problem" + (" " + url if url else "")
     if BACKUP_ALL.search(low):
         return "backup all"
     if HELP.search(low):

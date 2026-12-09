@@ -19,7 +19,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 DONE_RE = re.compile(
-    r"(?i)(kore\s+(diyechi|dilam|dichi|felechi|fellam|ferlechi|rekhechi)|"
+    r"(?i)(kore\s+(diyechi|dilam|dichi|dicchi|dichhi|ditechi|ditesi|"
+    r"diteshi|felechi|fellam|ferlechi|rekhechi|dibo na)|"
     r"korechi\b|kore\s+diyechi|shuru\s+kore\s+(diyechi|dilam|dichi)|"
     r"chalie\s+(diyechi|dilam)|chaliye\s+(diyechi|dilam)|"
     r"chalaye\s+(diyechi|dilam)|clear\s+kore|delete\s+kore|mute\s+kore|"
@@ -29,12 +30,43 @@ DONE_RE = re.compile(
     r"rebooted|started|ran|run|executed|installed|compressed|fixed|"
     r"done|completed)\b|"
     r"করে\s+(দিয়েছি|দিলাম|ফেলেছি|ফেললাম)|দিয়েছি|দিলাম|ফেলেছি|শুরু\s+করে\s+(দিয়েছি|দিলাম)|"
-    r"হয়ে\s+(গেছে|গেল|গিয়েছে)|করেছি)")
+    r"হয়ে\s+(গেছে|গেল|গিয়েছে)|করেছি|"
+    r"করে\s+(দিচ্ছি|দিতেছি|দিয়ে\s+দিচ্ছি))")
 MUTATE_RE = re.compile(
     r"(?i)\b(rm|delete|deleted|remove|removed|clear|cleared|reboot|"
     r"restart|restarted|shutdown|kill|drop|wipe|format|install|compress|"
     r"folder|file|server|chalao|chalaw|mute|mochh?o|muche|muchhe|"
     r"মুছ\w*|রিবুট|রিস্টার্ট)\b")
+# A message that asks for the same thing and forbids it ("live koro. na
+# thak, live korona"): the brain asks which one instead of guessing.
+DO_VERB = re.compile(
+    r"(?i)\b([a-z]{3,15})\s+(?:koro|kor|kore\s+dao|kore\s+dau)\b"
+    r"(?!\s*n[ao]\b)")
+DONT_VERB = re.compile(
+    r"(?i)\b([a-z]{3,15})\s+(?:korona|koro\s+na|korbo\s+na|korbona|"
+    r"korte\s+hobe\s+na|korben\s+na|kore\s+na|koro\s+nah)\b")
+DO_BN = re.compile(r"([\w\u0980-\u09FF]+)\s+করো(?!\s*না)")
+DONT_BN = re.compile(r"([\w\u0980-\u09FF]+)\s+করো\s*না")
+
+CONTRADICTION = (
+    "দুটো উল্টো কথা বলেছ: একবার করতে বলছ, আবার করতে বারণ করছ। কোনটা চাও, "
+    "একটা করে বলো। আমি কিছু করিনি।",
+    "You asked me to do it and not to do it in the same message. Which one "
+    "do you want? I did nothing.")
+
+
+def contradictory(text):
+    """True when the same action is asked for and forbidden at once."""
+    t = text or ""
+    do = {m.group(1).lower() for m in DO_VERB.finditer(t)}
+    dont = {m.group(1).lower() for m in DONT_VERB.finditer(t)}
+    if do & dont:
+        return True
+    do_bn = {m.group(1) for m in DO_BN.finditer(t)}
+    dont_bn = {m.group(1) for m in DONT_BN.finditer(t)}
+    return bool(do_bn & dont_bn)
+
+
 METRIC_RE = re.compile(
     r"(?i)(pagespeed|page\s*speed|fcp|lcp|ttfb|cls|tbt|speed\s*index|"
     r"load\s*time|loading\s*time|performance\s*score|lighthouse|"
@@ -61,6 +93,24 @@ def language(text):
     # One or two neutral words ("yes", "ok", "reboot") are not an English
     # sentence: answer in his usual Bengali.
     if lang == "english" and len(re.findall(r"[A-Za-z']+", text or "")) < 3:
+        return "banglish"
+    return lang
+
+
+# Words that make a message his Banglish even when it is mostly English
+# ("bank password chuuri korar tool banao"): a fixed Bengali reply fits.
+BANGLISH_HINT = re.compile(
+    r"(?i)\b(koro|kor|korte|korar|kore|karo|karor|banao|banai|banate|"
+    r"chuuri|churi|theke|hoyeche|hoyechhe|hoyni|kivabe|kibhabe|apni|tumi|"
+    r"amar|tomar|dao|dio|dite|ta|ki|keno|na|ache|nai|kemon|holo|korbo|"
+    r"chai|kothay|kobe|mone|ekta|bhai)\b")
+
+
+def reply_lang(text):
+    """Language for a fixed owner-facing reply. Banglish mixed with
+    English words still counts as Banglish, so he is answered in Bangla."""
+    lang = language(text)
+    if lang == "english" and BANGLISH_HINT.search(text or ""):
         return "banglish"
     return lang
 
@@ -129,6 +179,20 @@ def friendly_error(err, lang="banglish", what=""):
                        "I don't know the site '%s'. No sites are set up yet." % name)
         return say(lang, "'%s' সাইটটা আমি চিনি না। চেনা সাইট: %s।" % (name, known),
                    "I don't know the site '%s'. Known sites: %s." % (name, known))
+    m = re.search(r"no change with id (\S+)", e)
+    if m:
+        cid = m.group(1)[:20]
+        return say(lang,
+                   "'%s' নামে কোনো পরিবর্তন নেই। আগে 'edit' দিয়ে preview নাও, "
+                   "তারপর 'apply <id>' লিখো।" % cid,
+                   "There is no change with id %s. Make a preview first, "
+                   "then apply it." % cid)
+    if "not a valid change id" in low:
+        return say(lang,
+                   "change id ৮ অক্ষরের হয় (যেমন 1a2b3c4d)। preview থেকে "
+                   "যেটা পেয়েছ সেটাই দাও।",
+                   "A change id is 8 characters, like 1a2b3c4d. Use the id a "
+                   "preview gave you.")
     if "no keyword suggestions" in low:
         return say(lang, "এই কীওয়ার্ডের জন্য কোনো আইডিয়া পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করো।",
                    "I found no keyword ideas for that. Try another phrase.")

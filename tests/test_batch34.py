@@ -163,7 +163,7 @@ class GithubTest(unittest.TestCase):
         self.assertIn("Created issue #7", b.handle("o", "apply " + eid))
         self.assertEqual(len([c for c in fake.calls if c[0] == "POST"]), 1)
         again = b.handle("o", "apply " + eid)
-        self.assertIn("only runs on a change id", again)
+        self.assertIn("preview", again)
         self.assertEqual(len([c for c in fake.calls if c[0] == "POST"]), 1)
 
 

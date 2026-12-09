@@ -53,9 +53,12 @@ def split_text(text, limit=MAX_LEN):
 
 
 def looks_like_secret(text):
-    """A pasted OAuth redirect address (loopback + code/error)."""
+    """A pasted OAuth redirect address (loopback + code/error), or a
+    pasted key/password. Either way the message is deleted from the chat
+    when Telegram allows it."""
     from ..assistant.gscconnect import looks_like_redirect
-    return looks_like_redirect(text)
+    from ..assistant import secretscan
+    return looks_like_redirect(text) or secretscan.has_secret(text)
 
 
 def parse_update(update):
@@ -305,8 +308,9 @@ def poll_forever(client, handler, stop=None, sleep=time.sleep,
                 continue
             user_id, chat_id, text, _ = parsed
             if looks_like_secret(text):
-                # An OAuth address carries a one-time code: remove it from
-                # the chat right away (it is already in memory to handle).
+                # An OAuth address carries a one-time code and a pasted key
+                # is a secret: remove the message from the chat right away
+                # (it is already in memory to handle).
                 mid = (upd.get("message") or {}).get("message_id")
                 if mid is not None:
                     client.delete_message(chat_id, mid)

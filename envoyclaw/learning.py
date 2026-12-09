@@ -186,6 +186,9 @@ class LearningStore:
     # -- runs and ratings ---------------------------------------------------
 
     def log_run(self, sender, request, reply, tools=None):
+        from .assistant import secretscan
+        request = secretscan.redact(request)
+        reply = secretscan.redact(str(reply))
         rid = uuid.uuid4().hex[:8]
         self.db.execute(
             "INSERT INTO runs (id, ts, sender, request, reply, tools)"

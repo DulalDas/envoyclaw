@@ -29,10 +29,13 @@ _STANDALONE_FIRST = frozenset((
 def mergeable(text):
     """True when this message may be answered together with its
     neighbours. Deliberately conservative."""
+    from ..assistant import secretscan
     t = (text or "").strip()
     if not t or len(t) > MERGE_MAX_CHARS:
         return False
     if t.startswith("/") or "\n" in t or "code=" in t:
+        return False
+    if secretscan.has_secret(t):
         return False
     first = t.lower().split(None, 1)[0].strip(".,!?:;")
     return first not in _STANDALONE_FIRST

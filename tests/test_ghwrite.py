@@ -167,7 +167,7 @@ class GhWriteTest(unittest.TestCase):
         save_config(home, {"default_mode": "chat"})
         b = Brain(home, chain=Chain("x"))
         out = str(b.handle("o", "apply deadbeef"))
-        self.assertIn("changes things", out)
+        self.assertIn("preview", out)
 
     def test_voice_cannot_approve_gh(self):
         from envoyclaw.assistant import brain as bm

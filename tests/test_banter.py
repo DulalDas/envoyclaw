@@ -27,7 +27,7 @@ class BanterTest(unittest.TestCase):
         self.assertEqual(converse.address_form(home), "tumi")
         out = converse.enforce_address("Apnar site ki? Apni bolun, "
                                        "apnake dekhai", home)
-        self.assertEqual(out, "tomar site ki? tumi bolun, tomake dekhai")
+        self.assertEqual(out, "tomar site ki? tumi bolo, tomake dekhai")
         converse.note_address_request(home, "apni bolo")
         self.assertEqual(converse.address_form(home), "apni")
         self.assertEqual(converse.enforce_address("Apnar", home), "Apnar")
@@ -46,7 +46,7 @@ class BanterTest(unittest.TestCase):
         self.assertEqual(b.handle("o", "Tumi ki bolte paro hello hello"),
                          "tomar kaj korbo")
         self.assertEqual(b.handle("o", "ar ekta golpo bolo na"),
-                         "tumi bolun")
+                         "tumi bolo")
 
     def test_no_repeat_question(self):
         q = "Kon site niye kaj korbo?"

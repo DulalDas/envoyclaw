@@ -127,8 +127,8 @@ class BrainGuardTest(unittest.TestCase):
         ed, root = setup()
         b = Brain(ed.home)
         b._editor = ed
-        self.assertIn("only runs on a change id", b.handle("o", "apply deadbeef"))
-        self.assertIn("only runs on a change id", b.handle("o", "apply"))
+        self.assertIn("preview", b.handle("o", "apply deadbeef"))
+        self.assertIn("preview", b.handle("o", "apply"))
         self.assertEqual(read(root), OLD)
         eid = b.handle("o", "edit demo index.html :: t").split(
             "Change id ")[1][:8]
