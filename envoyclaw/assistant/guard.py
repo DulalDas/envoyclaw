@@ -192,10 +192,39 @@ def sane_model_text(text):
 
 # -- friendly errors -----------------------------------------------------------
 
+# Patch 12: the modules' own error texts are Bengali now, so the checks
+# below look for the Bengali markers too and map them to the same English
+# keywords they always matched.
+_BN_ERROR_KEYS = (
+    ("পাবলিক ঠিকানা নয়", "not a public address"),
+    ("শুধু http", "only http"),
+    ("আনা যায়নি", "could not fetch"),
+    ("খোলা যায়নি", "could not open"),
+    ("পৌঁছাতে পারছি না", "could not fetch"),
+    ("ফিরিয়েছে", "returned http"),
+    ("keyword সাজেশন পাওয়া যায়নি", "no keyword suggestions"),
+    ("change id ঠিক নেই", "not a valid change id"),
+    ("সেট করা নেই", "not configured"),
+    ("যুক্ত করা নেই", "not connected"),
+    ("সময় শেষ", "timed out"),
+    ("JSON ভাঙা", "malformed"),
+    ("JSON অসম্পূর্ণ", "malformed"),
+    ("কোনো উত্তর আসেনি", "empty reply"),
+    ("সাধারণ লেখা এসেছে", "malformed"),
+    ("মডেল", "model"),
+    ("নেটওয়ার্ক", "network"),
+)
+
+
+def _bn_error_keys(text):
+    """English keywords for the Bengali error markers in text."""
+    return " ".join(en for bn, en in _BN_ERROR_KEYS if bn in text)
+
+
 def friendly_error(err, lang="banglish", what=""):
     """One short plain line; never the raw error text."""
     e = str(err or "")
-    low = e.lower()
+    low = (e.lower() + " " + _bn_error_keys(e)).strip()
     if re.search(r"github returned http 5\d\d", low):
         step = ("%s-টা" % what) if what else "কিছু"
         return say(lang, "GitHub-এ সার্ভারে সমস্যা (500), তাই %s শেষ হয়নি। "
@@ -203,6 +232,8 @@ def friendly_error(err, lang="banglish", what=""):
                    "GitHub is having a problem (server 500); nothing was "
                    "changed. Try again in a bit.")
     m = re.search(r"site '([^']*)' is known \(([^)]*)\)", e)
+    if not m:
+        m = re.search(r"'([^']*)' সাইটটা জানা \(([^)]*)\)", e)
     if m:
         name, url = m.group(1), m.group(2).strip()
         return say(lang, "'%s' সাইটটা চিনি (%s)। ওর ফাইল এখন সরাসরি বদলাতে "
@@ -211,6 +242,7 @@ def friendly_error(err, lang="banglish", what=""):
                    "I know the site '%s' (%s). I can't change its files yet; "
                    "say the word and I'll set it up myself." % (name, url))
     if re.search(r"unknown backend for this site|no editor backend|"
+                 r"backend সেট নেই|"
                  r"cpanel token variable is not set", low):
         return say(lang, "ওই সাইটের ফাইল এখন সরাসরি বদলাতে পারি না। বললে আমি "
                    "নিজেই ওটার যা দরকার করে নেব, তোমাকে কোথাও কিছু লিখতে হবে "
@@ -238,6 +270,8 @@ def friendly_error(err, lang="banglish", what=""):
                    "That pending change has expired. Ask again and I'll "
                    "confirm it fresh.")
     m = re.search(r"unknown site '([^']*)'\s*\(known:\s*([^)]*)\)", e)
+    if not m:
+        m = re.search(r"'([^']*)' নামে কোনো সাইট নেই \(জানা আছে: ([^)]*)\)", e)
     if m:
         name, known = m.group(1), m.group(2).strip()
         if not known or "none" in known.lower():
@@ -246,6 +280,8 @@ def friendly_error(err, lang="banglish", what=""):
         return say(lang, "'%s' সাইটটা আমি চিনি না। চেনা সাইট: %s।" % (name, known),
                    "I don't know the site '%s'. Known sites: %s." % (name, known))
     m = re.search(r"no change with id (\S+)", e)
+    if not m:
+        m = re.search(r"(\S+) id-তে কোনো change নেই", e)
     if m:
         cid = m.group(1)[:20]
         return say(lang,

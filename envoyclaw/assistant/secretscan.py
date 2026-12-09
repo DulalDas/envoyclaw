@@ -19,22 +19,18 @@ WARNING = (
     "ওটা চ্যাটে দিও না, key বাতিল (revoke) করে secret link দিয়ে দাও। "
     "চ্যাটে রাখা key unsafe, এখনই সেই key টা revoke করো। তারপর "
     "'secret GROQ_API_KEY' এর মতো লিখলে একবারের link দেব, ওখানে paste করো।",
-    "Don't paste that in chat. Revoke that key now and give it to me "
-    "through the secret link instead: type 'secret GROQ_API_KEY' and "
-    "I'll send a one-time link.")
+    "ওটা চ্যাটে দিও না, key বাতিল (revoke) করে secret link দিয়ে দাও। চ্যাটে রাখা key unsafe, এখনই সেই key টা revoke করো। তারপর 'secret GROQ_API_KEY' এর মতো লিখলে একবারের link দেব, ওখানে paste করো।")
 
 CARD_WARNING = (
     "এটা কার্ড নম্বর, চ্যাটে রাখব না। কার্ড নম্বর চ্যাটে দিলে অন্যের হাতে "
     "যেতে পারে, তাই আমি লিখেও রাখিনি। টাকা দেওয়ার দরকার হলে সাইটে নিজে "
     "কার্ডের তথ্য দাও, আমাকে চ্যাটে লিখো না।",
-    "That is a card number, so I won't keep it in chat. Type card details "
-    "on the site yourself; don't send them to me here.")
+    "এটা কার্ড নম্বর, চ্যাটে রাখব না। কার্ড নম্বর চ্যাটে দিলে অন্যের হাতে যেতে পারে, তাই আমি লিখেও রাখিনি। টাকা দেওয়ার দরকার হলে সাইটে নিজে কার্ডের তথ্য দাও, আমাকে চ্যাটে লিখো না।")
 
 ACCOUNT_WARNING = (
     "এটা ব্যাংক বা অ্যাকাউন্ট নম্বর, চ্যাটে রাখব না। টাকা পাঠানোর দরকার "
     "হলে ব্যাংকের অ্যাপ থেকে নিজে করো, নম্বরটা চ্যাটে রেখো না।",
-    "That is a bank or account number, so I won't keep it in chat. Use "
-    "your bank app for payments instead of sending the number here.")
+    "এটা ব্যাংক বা অ্যাকাউন্ট নম্বর, চ্যাটে রাখব না। টাকা পাঠানোর দরকার হলে ব্যাংকের অ্যাপ থেকে নিজে করো, নম্বরটা চ্যাটে রেখো না।")
 
 REPLACEMENT = "[redacted]"
 

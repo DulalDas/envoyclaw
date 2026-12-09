@@ -140,18 +140,18 @@ class SecretLinks:
             else ""
         ok = allowed_names(self.cfg)
         if not name:
-            return "Kon key er link lagbe? Ekta nam bolo: " + ", ".join(ok)
+            return "কোন key-এর link লাগবে? একটা নাম বলো: " + ", ".join(ok)
         if name not in ok:
-            return ("%s ei link diye set kora jabe na. Jegulo jabe: %s"
+            return ("%s এই link দিয়ে সেট করা যাবে না। যেগুলো যাবে: %s"
                     % (name, ", ".join(ok)))
         if not self.base_url.startswith("https://"):
-            return ("Link toiri hocche na: HTTPS address set kora nei "
-                    "(secrets.base_url). Server setup lagbe.")
+            return ("link বানাতে পারছি না: HTTPS ঠিকানা সেট করা নেই "
+                    "(secrets.base_url)। সার্ভারে সেটআপ লাগবে।")
         token = self.create(name)
         if token is None:
-            return "Onek gulo link khola ache. Kichukkhon por abar bolo."
-        return ("%s er jonno ekbar-er link (15 minute): %s/s/%s\n"
-                "Key ta chat e pathiyo na, ei link e dao."
+            return "অনেকগুলো link খোলা আছে। কিছুক্ষণ পরে আবার বলো।"
+        return ("%s-এর জন্য একবারের link (15 মিনিট): %s/s/%s\n"
+                "key টা চ্যাটে পাঠিও না, এই link-এ দাও।"
                 % (name, self.base_url, token))
 
     def create(self, name):
@@ -213,8 +213,8 @@ class SecretLinks:
                 raise
             del self._tokens[k]
         try:
-            self.notify("%s save hoyeche. Service restart er por kaj "
-                        "korbe." % name)
+            self.notify("%s সেভ হয়েছে। সার্ভিস restart হওয়ার পর কাজ "
+                        "করবে।" % name)
         except Exception:
             pass
         return name
@@ -262,24 +262,24 @@ class SecretLinks:
                         ok, html = links.gsc_callback(q)
                     except Exception:
                         ok, html = False, _page(
-                            "Hoy ni. Abar chesta koro.")
+                            "হয়নি। আবার চেষ্টা করো।")
                     return self._send(200 if ok else 400, html)
                 token = self._token()
                 name = links.peek(token) if token else None
                 if not name:
-                    return self._send(404, _page("Link ti nei ba shesh."))
+                    return self._send(404, _page("link টা নেই বা শেষ হয়ে গেছে।"))
                 self._send(200, _form(name))
 
             def do_POST(self):
                 token = self._token()
                 if not token:
-                    return self._send(404, _page("Link ti nei ba shesh."))
+                    return self._send(404, _page("link টা নেই বা শেষ হয়ে গেছে।"))
                 try:
                     length = int(self.headers.get("Content-Length", ""))
                 except ValueError:
-                    return self._send(411, _page("Hoy ni."))
+                    return self._send(411, _page("হয়নি।"))
                 if length < 0 or length > MAX_BODY:
-                    return self._send(413, _page("Onek boro. Hoy ni."))
+                    return self._send(413, _page("খুব বড় হয়ে গেছে। হয়নি।"))
                 raw = self.rfile.read(length)
                 form = urllib.parse.parse_qs(
                     raw.decode("utf-8", "replace"), keep_blank_values=True)
@@ -289,12 +289,12 @@ class SecretLinks:
                 except SecretError as e:
                     msg = str(e)
                     if msg == "expired":
-                        return self._send(404, _page("Link ti nei ba shesh."))
+                        return self._send(404, _page("link টা নেই বা শেষ হয়ে গেছে।"))
                     return self._send(
                         500 if msg.startswith("write") else 400,
-                        _page("Save hoy ni (%s). Abar chesta koro." % msg))
-                self._send(200, _page("%s save hoyeche. Ei tab bondho "
-                                      "korte paro." % name))
+                        _page("সেভ হয়নি (%s)। আবার চেষ্টা করো।" % msg))
+                self._send(200, _page("%s সেভ হয়েছে। এই ট্যাবটা বন্ধ "
+                                      "করে দাও।" % name))
 
         return Handler
 

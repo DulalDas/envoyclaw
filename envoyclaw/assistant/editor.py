@@ -49,9 +49,9 @@ def safe_path(path):
     if (not p or p.startswith("..") or "\x00" in p or p == "."
             or any(seg.startswith(".ht") for seg in p.split("/"))
             or p.startswith(".")):
-        raise EditError("path not allowed: %s" % path)
+        raise EditError("এই path চলবে না: %s" % path)
     if not p.lower().endswith(TEXT_EXT):
-        raise EditError("only text files can be edited (%s)"
+        raise EditError("শুধু টেক্সট ফাইল edit করা যায় (%s)"
                         % ", ".join(TEXT_EXT))
     return p
 
@@ -63,7 +63,7 @@ class LocalBackend:
     def _full(self, path):
         full = os.path.realpath(os.path.join(self.root, path))
         if not full.startswith(self.root + os.sep):
-            raise EditError("path escapes the site directory")
+            raise EditError("path সাইটের ফোল্ডারের বাইরে যাচ্ছে")
         return full
 
     def read(self, path):
@@ -71,7 +71,7 @@ class LocalBackend:
             with open(self._full(path), "r", encoding="utf-8") as f:
                 return f.read()
         except (OSError, UnicodeDecodeError) as e:
-            raise EditError("cannot read %s: %s" % (path, type(e).__name__))
+            raise EditError("%s পড়া যায়নি: %s" % (path, type(e).__name__))
 
     def write(self, path, text):
         with open(self._full(path), "w", encoding="utf-8") as f:
@@ -94,9 +94,9 @@ class CpanelBackend:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
-            raise EditError("cPanel returned HTTP %d" % e.code)
+            raise EditError("cPanel HTTP %d ফিরিয়েছে" % e.code)
         except (urllib.error.URLError, OSError, ValueError) as e:
-            raise EditError("cPanel call failed: %s" % type(e).__name__)
+            raise EditError("cPanel-এ কল হয়নি: %s" % type(e).__name__)
 
     def _split(self, path):
         full = posixpath.join(self.docroot, path)
@@ -109,7 +109,7 @@ class CpanelBackend:
                                     "to_charset": "utf-8"})
         data = self.http(self.base + "get_file_content?" + q)
         if not data.get("status"):
-            raise EditError("cPanel could not read %s" % path)
+            raise EditError("cPanel %s পড়তে পারেনি" % path)
         return data["data"]["content"]
 
     def write(self, path, text):
@@ -120,7 +120,7 @@ class CpanelBackend:
                                        "to_charset": "utf-8"}).encode()
         data = self.http(self.base + "save_file_content", data=body)
         if not data.get("status"):
-            raise EditError("cPanel could not save %s" % path)
+            raise EditError("cPanel %s রাখতে পারেনি" % path)
 
 
 def _known_sites(cfg):
@@ -137,11 +137,10 @@ def backend_for(site_cfg, env=None):
     if kind == "cpanel":
         token = env.get(site_cfg.get("token_env", ""), "")
         if not token:
-            raise EditError("the cPanel token variable is not set on this"
-                            " machine")
+            raise EditError("cPanel token এই মেশিনে সেট করা নেই")
         return CpanelBackend(site_cfg["host"], site_cfg["user"], token,
                              site_cfg["docroot"])
-    raise EditError("unknown backend for this site")
+    raise EditError("এই সাইটের জন্য কোনো backend সেট নেই")
 
 
 def url_ok(url, opener=None):
@@ -184,7 +183,7 @@ class Editor:
     # -- storage
     def _file(self, eid):
         if not re.fullmatch(r"[0-9a-f]{8}", eid or ""):
-            raise EditError("not a valid change id")
+            raise EditError("change id ঠিক নেই")
         return os.path.join(self.dir, eid + ".json")
 
     def _load(self, eid):
@@ -192,7 +191,7 @@ class Editor:
             with open(self._file(eid), encoding="utf-8") as f:
                 return json.load(f)
         except OSError:
-            raise EditError("no change with id %s" % eid)
+            raise EditError("%s id-তে কোনো change নেই" % eid)
 
     def _save(self, rec):
         with open(self._file(rec["id"]), "w", encoding="utf-8") as f:
@@ -256,14 +255,13 @@ class Editor:
         for k in self.sites:
             if self._bare(k) == key:
                 return k, self.sites[k]
-        known = ", ".join(self.sites) or "none configured"
+        known = ", ".join(self.sites) or "কিছু সেট করা নেই"
         for hname, hurl in _known_sites(self.cfg).items():
             if self._bare(hurl) == key or self._bare(hname) == key:
                 raise EditError(
-                    "site '%s' is known (%s) but has no editor backend set "
-                    "up; add it under config sites with a backend"
+                    "'%s' সাইটটা জানা (%s) কিন্তু edit করার backend সেট নেই; config-এর sites-এ backend যোগ করো"
                     % (name, hurl))
-        raise EditError("unknown site '%s' (known: %s)" % (name, known))
+        raise EditError("'%s' নামে কোনো সাইট নেই (জানা আছে: %s)" % (name, known))
 
     # generic staged changes (other sub-agents reuse preview + apply)
     def stage(self, rec):
@@ -276,31 +274,25 @@ class Editor:
     def propose(self, arg):
         m = re.match(r"(\S+)\s+(\S+)\s*::\s*(.+)$", arg, re.DOTALL)
         if not m:
-            return "Usage: edit <site> <path> :: <what to change>"
+            return "ব্যবহার: edit <site> <path> :: <কী বদলাতে হবে>"
         site, path, instruction = m.group(1), m.group(2), m.group(3).strip()
         name, cfg = self._site(site)
         path = safe_path(path)
         if self.chain is None:
-            raise EditError("no model configured to write the change")
+            raise EditError("পরিবর্তন লেখার কোনো মডেল সেট করা নেই")
         old = self.backend_factory(cfg).read(path)
         if len(old.encode("utf-8")) > MAX_BYTES:
-            raise EditError("file is over %d bytes; too big to edit "
-                            "safely in one go" % MAX_BYTES)
+            raise EditError("ফাইলটা %d বাইটের বেশি; একবারে নিরাপদে edit করা যাবে না" % MAX_BYTES)
         new = clean_model_file(self.chain.chat([{
             "role": "user",
-            "content": "Edit the file below as instructed. Reply with the "
-                       "COMPLETE new file content only, no commentary, "
-                       "no code fences. Change only what the instruction "
-                       "needs; keep everything else byte for byte.\n\n"
-                       "INSTRUCTION: %s\n\nFILE %s:\n%s"
+            "content": "Edit the file below as instructed. Reply with the COMPLETE new file content only, no commentary, no code fences. Change only what the instruction needs; keep everything else byte for byte.\n\nINSTRUCTION: %s\n\nFILE %s:\n%s"
                        % (instruction, path, old)}], max_tokens=8192))
         if old.endswith("\n") and not new.endswith("\n"):
             new += "\n"  # replies get trimmed; keep the file's ending
         if new == old:
-            return "The model proposed no change. Nothing stored."
+            return "মডেল কোনো পরিবর্তন দেয়নি। কিছুই রাখা হয়নি।"
         if len(new) < len(old) * 0.5:
-            raise EditError("proposed file is less than half the size of "
-                            "the original; refusing as likely damage")
+            raise EditError("নতুন ফাইলটা আগেরটার অর্ধেকেরও কম, তাই নষ্ট হয়েছে ভেবে থামলাম")
         eid = sha("%s%s%s" % (name, path, time.time()))[:8]
         diff = make_diff(old, new, path)
         self._save({"id": eid, "site": name, "path": path,
@@ -309,40 +301,37 @@ class Editor:
                     "status": "pending", "created": time.time()})
         shown = "\n".join(diff)
         if len(shown) > 2800:
-            shown = shown[:2800] + "\n... (diff cut; %d lines total)" % len(diff)
-        return ("PREVIEW only, nothing changed on %s.\n%s\n\nChange id %s."
-                " Reply 'apply %s' to make it live (backup + auto "
-                "rollback on error), or ignore it to discard."
+            shown = shown[:2800] + "\n... (diff কাটা; মোট %d লাইন)" % len(diff)
+        return ("শুধু PREVIEW, %s-এ কিছু বদলায়নি।\n%s\n\nchange id %s। live করতে 'apply %s' লিখো (আগে backup, ভুল হলে নিজেই ফিরিয়ে নেব); বাদ দিতে চাইলে কিছু লিখো না।"
                 % (name, shown, eid, eid))
 
     # -- 3. apply
     def apply(self, eid):
         rec = self._load(eid)
         if rec["status"] != "pending":
-            raise EditError("change %s is %s, not pending"
+            raise EditError("change %s এখন %s, অপেক্ষায় নেই"
                             % (eid, rec["status"]))
         if rec.get("kind"):
             fn = self.executors.get(rec["kind"])
             if fn is None:
-                raise EditError("no executor for %s" % rec["kind"])
+                raise EditError("%s চালানোর কিছু সেট নেই" % rec["kind"])
             try:
                 out = fn(rec)
             except IOError as e:
                 rec["status"] = "failed"
                 self._save(rec)
-                return "Change %s failed: %s" % (eid, e)
+                return "change %s হয়নি: %s" % (eid, e)
             rec["status"] = ("applied" if self.rollbackers.get(rec["kind"])
                              else "done")
             self._save(rec)
             return out
         cfg = self.sites[rec["site"]] if rec["site"] in self.sites else None
         if cfg is None:
-            raise EditError("site %s is no longer configured" % rec["site"])
+            raise EditError("%s সাইটটা আর সেট করা নেই" % rec["site"])
         be = self.backend_factory(cfg)
         live = be.read(rec["path"])
         if sha(live) != rec["old_sha"]:
-            raise EditError("the live file changed since the preview; "
-                            "make a new preview")
+            raise EditError("preview-এর পর live ফাইল বদলেছে; নতুন preview বানাও")
         # backup lives in the record itself (rec["old"]) and on disk
         bdir = os.path.join(self.home, "edit-backups")
         os.makedirs(bdir, exist_ok=True)
@@ -352,49 +341,47 @@ class Editor:
         try:
             be.write(rec["path"], rec["new"])
             if sha(be.read(rec["path"])) != rec["new_sha"]:
-                raise EditError("written file does not match the preview")
+                raise EditError("লেখা ফাইল preview-এর সাথে মিলছে না")
             url = cfg.get("url")
             if url and not self.url_check(url):
-                raise EditError("site did not answer 200 after the change")
+                raise EditError("বদলানোর পর সাইট 200 উত্তর দেয়নি")
         except EditError as e:
             try:
                 be.write(rec["path"], live)
-                back = "original restored"
+                back = "আগেরটা ফিরিয়ে আনা হয়েছে"
             except EditError:
-                back = "RESTORE FAILED, backup is in edit-backups/%s.orig" \
+                back = "ফিরিয়ে আনতে পারিনি, backup আছে edit-backups/%s.orig" \
                     % rec["id"]
             rec["status"] = "failed"
             self._save(rec)
-            return "Change %s failed (%s); %s." % (eid, e, back)
+            return "change %s হয়নি (%s); %s।" % (eid, e, back)
         rec["status"] = "applied"
         rec["applied"] = time.time()
         self._save(rec)
-        return ("Applied %s to %s/%s and verified it. Backup kept. "
-                "'rollback %s' undoes it." % (eid, rec["site"], rec["path"],
+        return ("%s প্রয়োগ হয়েছে %s/%s-এ, যাচাইও করেছি। backup রেখে দিয়েছি। 'rollback %s' দিলে ফিরে যাবে।" % (eid, rec["site"], rec["path"],
                                               eid))
 
     # -- 4. rollback
     def rollback(self, eid):
         rec = self._load(eid)
         if rec["status"] != "applied":
-            raise EditError("change %s is %s, nothing to roll back"
+            raise EditError("change %s এখন %s, ফেরানোর কিছু নেই"
                             % (eid, rec["status"]))
         if rec.get("kind"):
             fn = self.rollbackers.get(rec["kind"])
             if fn is None:
-                raise EditError("%s cannot be rolled back" % rec["kind"])
+                raise EditError("%s ফেরানো যায় না" % rec["kind"])
             out = fn(rec)
             rec["status"] = "rolled_back"
             self._save(rec)
             return out
         be = self.backend_factory(self.sites[rec["site"]])
         if sha(be.read(rec["path"])) != rec["new_sha"]:
-            raise EditError("the file changed again after this edit; "
-                            "not rolling back over newer work")
+            raise EditError("এই edit-এর পর ফাইল আবার বদলেছে; নতুন কাজের উপর দিয়ে ফেরাচ্ছি না")
         be.write(rec["path"], rec["old"])
         rec["status"] = "rolled_back"
         self._save(rec)
-        return "Rolled back %s: %s/%s is as before." % (
+        return "%s ফিরিয়ে নিলাম: %s/%s আগের মতোই আছে।" % (
             eid, rec["site"], rec["path"])
 
     def list(self):
@@ -406,4 +393,4 @@ class Editor:
                     r["id"], r["status"],
                     ("%s/%s" % (r["site"], r["path"])) if "site" in r
                     else r.get("kind", "?")))
-        return "\n".join(out) or "No edits yet."
+        return "\n".join(out) or "এখনও কোনো edit হয়নি।"

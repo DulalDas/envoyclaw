@@ -86,13 +86,12 @@ class FlowRunner:
         for n, s in self.sites.items():
             if n.lower() == name.lower():
                 return n, s
-        raise FlowError("unknown site '%s' (configured: %s)" % (
+        raise FlowError("'%s' নামে কোনো সাইট নেই (আছে: %s)" % (
             name, ", ".join(self.sites) or "none"))
 
     def describe(self):
         if not self.sites:
-            return ("No flow sites configured. Add them under "
-                    "'flow_sites' in config.json (see docs/flows.md).")
+            return ("কোনো সাইটের flow এখনও সেট করা নেই, তাই flow চালাতে পারছি না।")
         lines = []
         for n, s in self.sites.items():
             lines.append("%s: login%s" % (n, "".join(
@@ -103,7 +102,7 @@ class FlowRunner:
         hosts = set([urllib.parse.urlparse(site["base_url"]).netloc])
         hosts.update(site.get("allowed_hosts", []))
         if urllib.parse.urlparse(url).netloc not in hosts:
-            raise FlowError("%s is outside the configured site hosts"
+            raise FlowError("%s সেট করা সাইটের host-এর বাইরে"
                             % url[:80])
 
     # -- steps
@@ -121,51 +120,43 @@ class FlowRunner:
 
     def _need(self, page, sel, what):
         if not page.wait_for(sel, 10):
-            raise FlowError("could not find %s on the page (selector %s); "
-                            "the site layout may have changed" % (what, sel))
+            raise FlowError("%s পেজে পাইনি (selector %s); সাইটের ডিজাইন বদলে থাকতে পারে" % (what, sel))
 
     def login(self, page, name, site, log):
         user = self.env.get(site.get("user_env", ""), "")
         pw = self.env.get(site.get("pass_env", ""), "")
         if not user or not pw:
-            raise FlowError("the login variables for %s are not set on "
-                            "this machine" % name)
+            raise FlowError("%s-এর login তথ্য এই মেশিনে সেট করা নেই" % name)
         url = site.get("login_url") or site["base_url"]
         self._goto(page, site, url)
-        us = site.get("user_selector", "input[type=email],"
-                      "input[name=username],input[name=email],"
-                      "input[type=text],input:not([type])")
+        us = site.get("user_selector", "input[type=email],input[name=username],input[name=email],input[type=text],input:not([type])")
         ps = site.get("pass_selector", "input[type=password]")
-        self._need(page, us, "the username field")
-        self._need(page, ps, "the password field")
+        self._need(page, us, "username ঘরটা")
+        self._need(page, ps, "password ঘরটা")
         page.fill(us, user)
         page.fill(ps, pw)
         self._captcha(page, site, log)
-        sub = site.get("submit_selector", "button[type=submit],"
-                       "input[type=submit]")
+        sub = site.get("submit_selector", "button[type=submit],input[type=submit]")
         if page.click(sub) != "ok":
-            raise FlowError("could not find the sign-in button "
-                            "(selector %s)" % sub)
+            raise FlowError("sign-in বাটন পাইনি (selector %s)" % sub)
         page.sleep(3)
         self._captcha(page, site, log)
         if TWO_FA.search(page.text() or "") and \
                 site.get("twofa_selector"):
             code = self.handoff.ask(
-                "%s wants a verification code. Reply with it "
-                "(or 'skip')." % name)
+                "%s একটা যাচাই কোড চাইছে। কোডটা লিখে দাও (বা 'skip' লিখো)।" % name)
             if not code or code.strip().lower() == "skip":
-                raise FlowError("2FA code not provided")
+                raise FlowError("2FA কোড দেওয়া হয়নি")
             page.fill(site["twofa_selector"], code.strip())
             page.click(site.get("twofa_submit_selector", sub))
             page.sleep(3)
         elif TWO_FA.search(page.text() or ""):
-            raise FlowError("the site asks for a 2FA code and "
-                            "twofa_selector is not configured")
+            raise FlowError("সাইটটা 2FA কোড চাইছে, কিন্তু কোড বসানোর জায়গা সেট করা নেই")
         if not self._logged_in(page, site):
-            raise FlowError("login did not succeed (ended on %s)" %
+            raise FlowError("login হয়নি (শেষ হয়েছে %s-এ)" %
                             (urllib.parse.urlparse(page.url()).path or "/"))
         self.browser._save_cookies(name, page.get_cookies())
-        log.append("logged in")
+        log.append("login হয়েছে")
 
     def _logged_in(self, page, site):
         if site.get("success_selector"):
@@ -190,7 +181,7 @@ class FlowRunner:
                     not site.get("success_url_contains") and
                     page.exists(site.get("pass_selector",
                                          "input[type=password]"))):
-                log.append("reused saved session")
+                log.append("আগের সেশনই ব্যবহার করলাম")
                 return
         self.login(page, name, site, log)
 
@@ -203,22 +194,19 @@ class FlowRunner:
             v = self.env.get(f["env"], "")
             if v:
                 return v
-        raise FlowError("no value for field '%s'. Put it in the config or "
-                        "pass %s=... in the command; I never invent "
-                        "values." % (f.get("name", f.get("selector")),
+        raise FlowError("%s-এর কোনো মান নেই। সেটিংসে দাও বা কমান্ডে %s=... লিখে দাও; আমি নিজে বানিয়ে বসাই না।" % (f.get("name", f.get("selector")),
                                      f.get("arg", f.get("name", "field"))))
 
     def _confirm(self, page, what, fields):
         path = page.screenshot(os.path.join(
             self.shot_dir, "preview-%d.png" % int(time.time())))
         ans = self.handoff.ask(
-            "About to %s. Fields filled: %s.\nReply 'yes' to go ahead, "
-            "anything else cancels." % (what, ", ".join(fields)),
+            "%s করতে যাচ্ছি। ভরা হয়েছে: %s।\nএগোতে হলে 'yes' লিখো, অন্য কিছু লিখলে বাতিল হবে।" % (what, ", ".join(fields)),
             photo=path)
         if ans is None:
-            raise FlowError("nothing was submitted: no answer from you")
+            raise FlowError("তোমার উত্তর না পাওয়ায় কিছু জমা হয়নি")
         if ans.strip().lower().rstrip("!.") not in YES:
-            raise FlowError("cancelled, nothing was submitted")
+            raise FlowError("বাতিল, কিছু জমা হয়নি")
 
     # -- entry
     def run(self, site_name, flow, argtext=""):
@@ -232,11 +220,11 @@ class FlowRunner:
                 self.login(page, name, site, log)
                 shot = page.screenshot(os.path.join(
                     self.shot_dir, "flow-%d.png" % int(time.time())))
-            return ("Logged in to %s. Session saved for the next flows."
+            return ("%s-এ login হয়ে গেছে। পরের flow-এর জন্য সেশন রেখে দিলাম।"
                     % name), shot
         spec = site.get("flows", {}).get(flow)
         if spec is None:
-            raise FlowError("site '%s' has no flow '%s' (has: login%s)" % (
+            raise FlowError("%s সাইটে '%s' flow নেই (আছে: login%s)" % (
                 name, flow, "".join(", " + f for f in
                                     site.get("flows", {}))))
         ftype = spec.get("type", "form")
@@ -249,12 +237,10 @@ class FlowRunner:
             if ftype == "read":
                 sel = spec.get("selector")
                 text = page.eval(
-                    "(function(s){var e=s?document.querySelector(s):"
-                    "document.body;return e?e.innerText:null;})(%s)"
+                    "(function(s){var e=s?document.querySelector(s):document.body;return e?e.innerText:null;})(%s)"
                     % __import__("json").dumps(sel)) 
                 if text is None:
-                    raise FlowError("could not find %s on the page; the "
-                                    "layout may have changed" % sel)
+                    raise FlowError("%s পেজে পাইনি; ডিজাইন বদলে থাকতে পারে" % sel)
                 shot = page.screenshot(os.path.join(
                     self.shot_dir, "flow-%d.png" % int(time.time())))
                 return "%s / %s:\n%s" % (name, flow,
@@ -262,51 +248,43 @@ class FlowRunner:
             for f in spec.get("fields", []):
                 sel = f["selector"]
                 if PAYMENT.search(sel + " " + f.get("name", "")):
-                    raise FlowError("this form asks for payment details; "
-                                    "I do not fill those")
-                self._need(page, sel, "the '%s' field" % f.get(
+                    raise FlowError("এই ফর্মে পেমেন্টের তথ্য চায়; ওগুলো আমি ভরি না")
+                self._need(page, sel, "'%s' ঘরটা" % f.get(
                     "name", sel))
                 val = self._value(f, args)
                 res = page.fill(sel, val, f.get("kind", "text"))
                 if res != "ok":
-                    raise FlowError("could not fill '%s' (%s)" % (
+                    raise FlowError("'%s' ভরতে পারিনি (%s)" % (
                         f.get("name", sel), res))
                 filled.append(f.get("name", sel))
-            if page.exists("input[autocomplete=cc-number],"
-                           "input[name*=cvv],input[name*=card]"):
-                raise FlowError("this form asks for payment details; "
-                                "I do not fill those")
+            if page.exists("input[autocomplete=cc-number],input[name*=cvv],input[name*=card]"):
+                raise FlowError("এই ফর্মে পেমেন্টের তথ্য চায়; ওগুলো আমি ভরি না")
             self._captcha(page, site, log)
             if spec.get("confirm", DEFAULT_TYPES.get(ftype, True)):
                 self._confirm(page, "%s on %s (%s)" % (flow, name, ftype),
                               filled)
             sub = spec.get("submit_selector")
             if not sub:
-                raise FlowError("flow '%s' has no submit_selector" % flow)
+                raise FlowError("flow '%s'-এ submit বাটন সেট করা নেই" % flow)
             if page.click(sub) != "ok":
-                raise FlowError("could not find the submit button "
-                                "(selector %s); the layout may have "
-                                "changed" % sub)
+                raise FlowError("submit বাটন পাইনি (selector %s); ডিজাইন বদলে থাকতে পারে" % sub)
             page.sleep(spec.get("wait", 3))
             self._captcha(page, site, log)
             result = page.url()
             rs = spec.get("result_selector")
             if rs and page.exists(rs):
                 href = page.eval(
-                    "(function(s){var e=document.querySelector(s);"
-                    "return e?(e.href||e.innerText):null;})(%s)"
+                    "(function(s){var e=document.querySelector(s);return e?(e.href||e.innerText):null;})(%s)"
                     % __import__("json").dumps(rs))
                 if href:
                     result = str(href)
             ok_text = spec.get("success_text")
             if ok_text and ok_text.lower() not in page.text().lower():
-                raise FlowError("submitted, but I could not see the "
-                                "success message '%s' on the page; check "
-                                "the site by hand (ended on %s)" % (
+                raise FlowError("জমা হয়েছে, কিন্তু পেজে সফলতার বার্তা '%s' দেখতে পাইনি; সাইটটা নিজে দেখে নাও (শেষ হয়েছে %s-এ)" % (
                                     ok_text, page.url()))
             shot = page.screenshot(os.path.join(
                 self.shot_dir, "flow-%d.png" % int(time.time())))
         notes = ("; ".join(log)) if log else ""
-        return ("Done: %s on %s. Fields: %s.\nResult: %s%s" % (
+        return ("হয়ে গেছে: %s (%s-এ)। ভরা হয়েছে: %s।\nফল: %s%s" % (
             flow, name, ", ".join(filled), result,
             ("\n(" + notes + ")") if notes else "")), shot

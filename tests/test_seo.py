@@ -31,9 +31,9 @@ class SeoTest(unittest.TestCase):
         self.assertEqual((p["internal_links"], p["external_links"]), (1, 1))
         self.assertEqual(p["jsonld"], 1)
         text = " ".join(seo.issues(p))
-        self.assertIn("2 H1", text)
-        self.assertIn("Thin content", text)
-        self.assertIn("Meta description is short", text)
+        self.assertIn("2 টা H1", text)
+        self.assertIn("লেখা খুব কম", text)
+        self.assertIn("meta description খুব ছোট", text)
         self.assertNotIn("No canonical", text)
 
     def test_audit_with_fake_fetch_and_errors(self):
@@ -64,8 +64,8 @@ class SeoTest(unittest.TestCase):
         self.assertEqual(rows[0]["words"] > 0, True)
         self.assertIn("error", rows[1])
         out = seo.format_competitors("k", rows)
-        self.assertIn("not profiled", out)
-        self.assertIn("1 of 2 loaded", out)
+        self.assertIn("দেখা যায়নি", out)
+        self.assertIn("1/2 পেজ এসেছে", out)
 
 
 class FakeHttp:

@@ -270,7 +270,7 @@ class FlowTest(unittest.TestCase):
     def test_login_ok_saves_session_and_hides_secret(self):
         r, page, _ = runner(self.t.name, self.env)
         text, _ = r.run("blog", "login")
-        self.assertIn("Logged in", text)
+        self.assertIn("login হয়ে গেছে", text)
         self.assertNotIn("s3cret-pw", text)
         self.assertEqual(page.filled["#p"], "s3cret-pw")
         self.assertTrue(r.browser._load_cookies("blog"))
@@ -281,12 +281,12 @@ class FlowTest(unittest.TestCase):
         r, _, _ = runner(self.t.name, {})
         with self.assertRaises(FlowError) as c:
             r.run("blog", "login")
-        self.assertIn("not set", str(c.exception))
+        self.assertIn("সেট করা নেই", str(c.exception))
         r, _, _ = runner(self.t.name, self.env,
                          hooks={"#go": "https://blog.test/login"})
         with self.assertRaises(FlowError) as c:
             r.run("blog", "login")
-        self.assertIn("did not succeed", str(c.exception))
+        self.assertIn("login হয়নি", str(c.exception))
 
     def test_post_publishes_after_yes(self):
         r, page, asked = runner(self.t.name, self.env, answers=["yes"])
@@ -301,20 +301,20 @@ class FlowTest(unittest.TestCase):
         r, page, _ = runner(self.t.name, self.env, answers=["no thanks"])
         with self.assertRaises(FlowError) as c:
             r.run("blog", "post", "title=Hello | body=World")
-        self.assertIn("nothing was submitted", str(c.exception))
+        self.assertIn("কিছু জমা হয়নি", str(c.exception))
         self.assertNotIn("#pub", page.clicks)
 
     def test_missing_value_is_never_invented(self):
         r, page, _ = runner(self.t.name, self.env, answers=["yes"])
         with self.assertRaises(FlowError) as c:
             r.run("blog", "post", "title=Only a title")
-        self.assertIn("never invent", str(c.exception))
+        self.assertIn("নিজে বানিয়ে বসাই না", str(c.exception))
         self.assertNotIn("#pub", page.clicks)
         r, _, _ = runner(self.t.name, {"U": "me", "P": "x"},
                          answers=["yes"])
         with self.assertRaises(FlowError) as c:
             r.run("blog", "signup")
-        self.assertIn("never invent", str(c.exception))
+        self.assertIn("নিজে বানিয়ে বসাই না", str(c.exception))
 
     def test_signup_uses_env_value(self):
         r, page, _ = runner(self.t.name, self.env, answers=["yes"],
@@ -335,7 +335,7 @@ class FlowTest(unittest.TestCase):
         r, _, _ = runner(self.t.name, self.env, answers=["yes"])
         with self.assertRaises(FlowError) as c:
             r.run("blog", "pay")
-        self.assertIn("payment", str(c.exception))
+        self.assertIn("পেমেন্টের তথ্য", str(c.exception))
 
     def test_read_flow_and_unknown(self):
         r, _, _ = runner(self.t.name, self.env)
@@ -351,7 +351,7 @@ class FlowTest(unittest.TestCase):
         r, _, _ = runner(self.t.name, self.env, site=site)
         with self.assertRaises(FlowError) as c:
             r.run("blog", "login")
-        self.assertIn("outside", str(c.exception))
+        self.assertIn("বাইরে", str(c.exception))
 
     def test_saved_session_is_reused(self):
         r, page, _ = runner(self.t.name, self.env, answers=["yes"],

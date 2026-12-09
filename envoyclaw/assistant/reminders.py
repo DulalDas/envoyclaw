@@ -70,8 +70,8 @@ def parse_reminder(text, now=None):
             return None, "remind you to do what?"
         return run_at, note
 
-    return None, ("could not understand the time - try 'in 30 minutes',"
-                  " 'at 6pm', 'tomorrow at 9am' or 'on 2026-12-10'")
+    return None, ("সময়টা বুঝতে পারিনি। '30 মিনিট পরে', 'সন্ধ্যা 6টায়', "
+                  "'কাল সকাল 9টায়' — এভাবে বলো।")
 
 
 def _at_time(base_epoch, hour_s, minute_s, ampm, default_hour=9):
@@ -172,12 +172,12 @@ def parse_reminder_bn(text, cfg=None, now=None):
         if mm and 0 <= int(mm.group(1)) <= 23:
             tm = mm
     if tm is None:
-        return None, "Koto tay mone koriye debo? Somoy ta bolo, jemon " \
-                     "'kal 8 tay'.", None
+        return None, ("কখন মনে করিয়ে দেব? সময়টা বলো, যেমন 'কাল 8টায়'।"), \
+            None
     h, mi = int(tm.group(1)), int(tm.group(2) or 0)
     if h > 24 or mi > 59:
-        return None, "Somoy ta bujhte parlam na. Abar bolo, jemon " \
-                     "'kal 8 tay'.", None
+        return None, ("সময়টা বুঝতে পারলাম না। আবার বলো, যেমন 'কাল 8টায়'।"), \
+            None
     hour = _hour24(h, (tm.group(3) or "").lower() if (tm.group(3) or "")
                    .lower() in ("am", "pm") else None, part)
     rest = rest[:tm.start()] + " " + rest[tm.end():]
@@ -187,7 +187,7 @@ def parse_reminder_bn(text, cfg=None, now=None):
         if day is None:
             base += timedelta(days=1)
         else:
-            return None, "Oi somoy to ager. Abar bolo.", None
+            return None, "ওই সময় তো পেরিয়ে গেছে। আরেকটা সময় বলো।", None
     note = _clean_note(rest)
     if placeholder_note(note):
         return None, _ASK_SUBJECT[0], None
@@ -195,7 +195,7 @@ def parse_reminder_bn(text, cfg=None, now=None):
 
 
 _ASK_SUBJECT = ("কী মনে করিয়ে দেব, সেটা এক লাইনে বলো। সময় ঠিক আছে।",
-                "What should I remind you about? One line is enough.")
+                "কী মনে করিয়ে দেব? এক লাইনে বলো।")
 
 # "kono ekta jinish", "kichu ekta", "something": not a subject.
 _PLACEHOLDER = frozenset((

@@ -51,8 +51,7 @@ def find_chrome(cfg=None):
         p = shutil.which(n)
         if p:
             return p
-    raise BrowserError("no Chrome/Chromium installed on this machine "
-                       "(install chromium to enable the browser)")
+    raise BrowserError("এই মেশিনে Chrome/Chromium নেই (browser চালাতে chromium ইনস্টল করো)")
 
 
 def _flags(cfg, profile):
@@ -79,8 +78,7 @@ def display_prefix(cfg):
     if (cfg or {}).get("headed") and not os.environ.get("DISPLAY"):
         x = shutil.which("xvfb-run")
         if not x:
-            raise BrowserError("headed mode needs a display: install xvfb "
-                               "(apt install xvfb) or set headed=false")
+            raise BrowserError("headed mode-এ display লাগে: xvfb ইনস্টল করো (apt install xvfb) বা headed=false করো")
         return [x, "-a"]
     return []
 
@@ -119,9 +117,9 @@ def _run(cmd, timeout=TIMEOUT):
         return subprocess.run(cmd, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise BrowserError("browser timed out after %ds" % timeout)
+        raise BrowserError("browser %d সেকেন্ড পরে সময় শেষ করল" % timeout)
     except OSError as e:
-        raise BrowserError("cannot start browser: %s" % type(e).__name__)
+        raise BrowserError("browser চালু করা যায়নি: %s" % type(e).__name__)
 
 
 class Browser:
@@ -140,7 +138,7 @@ class Browser:
         Returns (url, profile_dir, site_name_or_None)."""
         parts = arg.split()
         if not parts:
-            raise BrowserError("give a URL or a configured site name")
+            raise BrowserError("একটা URL বা সেট করা সাইটের নাম দাও")
         first = parts[0]
         for name, s in self.sites.items():
             if name.lower() == first.lower():
@@ -149,7 +147,7 @@ class Browser:
                                            path.lstrip("/"))
                 if urllib.parse.urlparse(url).netloc != \
                         urllib.parse.urlparse(s["base_url"]).netloc:
-                    raise BrowserError("path leaves the configured site")
+                    raise BrowserError("path সেট করা সাইটের বাইরে যাচ্ছে")
                 return url, os.path.join(self.base, "profile-" + name), name
         if not first.startswith(("http://", "https://")):
             first = "https://" + first
@@ -177,7 +175,7 @@ class Browser:
             with open(self._cookie_file(name)) as f:
                 return json.load(f)
         except (OSError, ValueError):
-            raise BrowserError("not logged in to %s yet; send 'login %s'"
+            raise BrowserError("%s-এ এখনও login করা নেই; 'login %s' পাঠাও"
                                % (name, name))
 
     def _site_fetch(self, name, url, shot=None):
@@ -204,7 +202,7 @@ class Browser:
             p = self.run([chrome] + _flags(self.cfg, profile) +
                          ["--virtual-time-budget=8000", "--dump-dom", url])
             if p.returncode != 0 or not p.stdout:
-                raise BrowserError("browser could not load the page")
+                raise BrowserError("browser পেজটা আনতে পারেনি")
             html = p.stdout.decode("utf-8", errors="replace")
         finally:
             self._cleanup(profile, site)
@@ -226,7 +224,7 @@ class Browser:
                          ["--virtual-time-budget=8000",
                           "--screenshot=" + out, url])
             if p.returncode != 0 or not os.path.exists(out):
-                raise BrowserError("browser could not take the screenshot")
+                raise BrowserError("browser screenshot নিতে পারেনি")
         finally:
             self._cleanup(profile, site)
         return url, out
@@ -238,13 +236,12 @@ class Browser:
             if n.lower() == name.lower():
                 name, site = n, s
         if site is None:
-            raise BrowserError("unknown site '%s' (configured: %s)" % (
+            raise BrowserError("'%s' নামে কোনো সাইট নেই (আছে: %s)" % (
                 name, ", ".join(self.sites) or "none"))
         user = self.env.get(site.get("user_env", ""), "")
         pw = self.env.get(site.get("pass_env", ""), "")
         if not user or not pw:
-            raise BrowserError("the login variables for %s are not set on "
-                               "this machine" % name)
+            raise BrowserError("%s-এর login তথ্য এই মেশিনে সেট করা নেই" % name)
         profile = os.path.join(self.base, "profile-" + name)
         os.makedirs(profile, exist_ok=True)
         chrome = find_chrome(self.cfg)
@@ -252,11 +249,9 @@ class Browser:
                                        site, user, pw)
         if ok:
             self._save_cookies(name, cookies)
-            return "Logged in to %s (session saved). Use 'browse %s " \
-                   "<path>' to read pages as the logged-in user." % (
+            return "%s-এ login হয়ে গেছে (সেশন রাখা হয়েছে)। login করা অবস্থায় পেজ পড়তে 'browse %s <path>' দাও।" % (
                        name, name)
-        return "Login to %s did not succeed (ended on %s). Check the " \
-               "account, 2FA or captcha." % (name, where)
+        return "%s-এ login হয়নি (শেষ হয়েছে %s-এ)। account, 2FA বা captcha দেখে নাও।" % (name, where)
 
 
 # ---------- minimal CDP over a stdlib websocket ----------
@@ -412,7 +407,7 @@ class Session:
             time.sleep(0.5)
         if not info:
             self.__exit__()
-            raise BrowserError("browser did not start")
+            raise BrowserError("browser চালু হয়নি")
         path = urllib.parse.urlparse(info["webSocketDebuggerUrl"]).path
         self.ws = WS("127.0.0.1", self.port, path)
         self.cdp = CDP(self.ws)
@@ -451,7 +446,7 @@ def cdp_login(chrome, flags, site, user, pw, wait=6):
         wait_loaded(cdp)
         res = cdp.eval(_fill_js(site, user, pw))
         if res in ("nofields", "nosubmit"):
-            return False, "login form not found (%s)" % res, []
+            return False, "login ফর্ম পাইনি (%s)" % res, []
         time.sleep(wait)
         href = cdp.eval("location.href") or ""
         has_pw = cdp.eval("!!document.querySelector("

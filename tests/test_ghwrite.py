@@ -77,28 +77,28 @@ class GhWriteTest(unittest.TestCase):
     def test_commit_preview_writes_nothing_then_apply_then_rollback(self):
         g, ed, fake = setup({"README.md": "# hi\n"}, "# hi\nmore\n")
         out = g.handle("commit envoyclaw README.md :: add more", ed)
-        self.assertTrue(out.startswith("PREVIEW only"))
+        self.assertTrue(out.startswith("শুধু PREVIEW"))
         self.assertIn("PUBLIC", out)
         self.assertFalse([c for c in fake.calls if c[0] != "GET"])
-        eid = out.split("Change id ")[1][:8]
+        eid = out.split("change id ")[1][:8]
         res = ed.apply(eid)
-        self.assertIn("Committed", res)
+        self.assertIn("commit হয়েছে", res)
         self.assertEqual(fake.files["README.md"], "# hi\nmore\n")
         self.assertTrue(ed.can_rollback(eid))
-        self.assertIn("Rolled back", ed.rollback(eid))
+        self.assertIn("ফিরিয়ে নিলাম", ed.rollback(eid))
         self.assertEqual(fake.files["README.md"], "# hi\n")
 
     def test_commit_refuses_if_changed_since_preview(self):
         g, ed, fake = setup({"a.md": "one\n"}, "two\n")
         out = g.handle("commit r a.md :: x", ed)
-        eid = out.split("Change id ")[1][:8]
+        eid = out.split("change id ")[1][:8]
         fake.files["a.md"] = "someone else\n"
-        self.assertIn("failed", ed.apply(eid))
+        self.assertIn("হয়নি", ed.apply(eid))
         self.assertEqual(fake.files["a.md"], "someone else\n")
 
     def test_rollback_refuses_over_newer_work(self):
         g, ed, fake = setup({"a.md": "one\n"}, "two\n")
-        eid = g.handle("commit r a.md :: x", ed).split("Change id ")[1][:8]
+        eid = g.handle("commit r a.md :: x", ed).split("change id ")[1][:8]
         ed.apply(eid)
         fake.files["a.md"] = "newer\n"
         with self.assertRaises(gh.GithubError):
@@ -107,7 +107,7 @@ class GhWriteTest(unittest.TestCase):
     def test_new_file_and_rollback_deletes(self):
         g, ed, fake = setup({}, "hello\n")
         eid = g.handle("commit r notes.md :: create", ed).split(
-            "Change id ")[1][:8]
+            "change id ")[1][:8]
         ed.apply(eid)
         self.assertIn("notes.md", fake.files)
         ed.rollback(eid)
@@ -130,10 +130,10 @@ class GhWriteTest(unittest.TestCase):
     def test_deploy_preview_then_apply(self):
         g, ed, fake = setup({}, "x")
         out = g.handle("deploy envoyclaw", ed)
-        self.assertTrue(out.startswith("PREVIEW only"))
+        self.assertTrue(out.startswith("শুধু PREVIEW"))
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
-        eid = out.split("Change id ")[1][:8]
-        self.assertIn("Started ci.yml", ed.apply(eid))
+        eid = out.split("change id ")[1][:8]
+        self.assertIn("ci.yml শুরু হয়েছে", ed.apply(eid))
         self.assertEqual(
             [c for c in fake.calls if c[0] == "POST"][0][2], {"ref": "main"})
 
@@ -156,8 +156,8 @@ class GhWriteTest(unittest.TestCase):
         out = g.handle("revert r abc1234", ed)
         self.assertIn("restore a.md", out)
         self.assertIn("delete b.md", out)
-        eid = out.split("Change id ")[1][:8]
-        self.assertIn("Reverted", ed.apply(eid))
+        eid = out.split("change id ")[1][:8]
+        self.assertIn("ফেরানো হয়েছে", ed.apply(eid))
         self.assertEqual(fake.files, {"a.md": "old\n"})
 
     def test_apply_not_routable_and_guarded(self):
@@ -178,7 +178,7 @@ class GhWriteTest(unittest.TestCase):
         # a gh write preview must reach him unsummarised, with its id
         g, ed, _ = setup({"a.md": "x\n"}, "y\n")
         out = g.handle("commit r a.md :: z", ed)
-        self.assertTrue(out.startswith("PREVIEW"))
+        self.assertTrue(out.startswith("শুধু PREVIEW"))
 
 
 if __name__ == "__main__":

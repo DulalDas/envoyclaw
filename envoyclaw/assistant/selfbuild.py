@@ -84,15 +84,14 @@ def check_path(path, prefixes=ALLOWED_PREFIXES):
     p = os.path.normpath(path.strip()).replace("\\", "/")
     if (p.startswith(("/", "..")) or "\x00" in p or p.startswith(".")
             or "/." in p):
-        raise BuildError("path not allowed: %s" % path)
+        raise BuildError("এই path চলবে না: %s" % path)
     if not p.startswith(tuple(prefixes)):
-        raise BuildError("%s is outside the folders I may change (%s)"
+        raise BuildError("%s আমার বদলানোর অনুমতি আছে এমন ফোল্ডারের বাইরে (%s)"
                          % (p, ", ".join(prefixes)))
     if not p.lower().endswith(ALLOWED_EXT):
-        raise BuildError("%s: file type not allowed" % p)
+        raise BuildError("%s: এই ধরনের ফাইল চলবে না" % p)
     if p in PROTECTED:
-        raise BuildError("%s is a protected safety file; I will not edit "
-                         "it" % p)
+        raise BuildError("%s একটা সুরক্ষিত safety ফাইল; এটা আমি বদলাব না" % p)
     return p
 
 
@@ -134,9 +133,9 @@ def _run(args, cwd, env=None, timeout=120):
         p = subprocess.run(args, cwd=cwd, env=env, capture_output=True,
                            text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 124, "timed out after %ds" % timeout
+        return 124, "%d সেকেন্ড পরে সময় শেষ" % timeout
     except OSError as e:
-        return 127, "could not run %s: %s" % (args[0], e)
+        return 127, "%s চালানো যায়নি: %s" % (args[0], e)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -228,7 +227,7 @@ class Builder:
             rc, out = self.run(["git", "clone", self.repo, self.work],
                                self.dir, self._git_env(), 300)
             if rc != 0:
-                raise BuildError("clone failed: %s" % out[-300:])
+                raise BuildError("clone হয়নি: %s" % out[-300:])
         self.git("checkout", "-q", "-f", "-B", branch,
                  "origin/" + self.base_branch)
         self.git("clean", "-fdq")
@@ -247,7 +246,7 @@ class Builder:
         "truncated JSON", "malformed JSON") when it cannot."""
         text = (text or "").strip()
         if not text:
-            return None, "empty reply"
+            return None, "কোনো উত্তর আসেনি"
         try:
             data = parse_json_reply(text)
             if isinstance(data, dict):
@@ -266,7 +265,7 @@ class Builder:
                                           or "summary" in obj):
                 return obj, None
         if "{" not in text:
-            return None, "prose, no JSON"
+            return None, "JSON-এর বদলে সাধারণ লেখা এসেছে"
         start = text.find("{")
         try:
             json.loads(text[start:text.rfind("}") + 1])
@@ -275,12 +274,12 @@ class Builder:
             tail = len(text) - start
             if text.count("{") > text.count("}") or \
                     pos >= tail - 5 or "Unterminated" in str(e):
-                return None, "truncated JSON"
-        return None, "malformed JSON"
+                return None, "JSON অসম্পূর্ণ"
+        return None, "JSON ভাঙা"
 
     def _ask(self, prompt, tokens=8192):
         if self.chain is None:
-            raise BuildError("no model configured")
+            raise BuildError("কোনো মডেল সেট করা নেই")
         asked, problem = prompt, None
         for attempt in range(FIX_ROUNDS + 1):
             try:
@@ -299,10 +298,9 @@ class Builder:
                      "object only, no prose, no code fences%s."
                      % (problem, ", and keep it shorter (fewer or "
                         "smaller files) so it is not cut off"
-                        if problem == "truncated JSON" else ""))
+                        if problem == "JSON অসম্পূর্ণ" else ""))
         raise BuildError(
-            "the model's output could not be parsed after %d tries (last "
-            "problem: %s)" % (FIX_ROUNDS + 1, problem))
+            "%d বার চেষ্টার পরেও মডেলের উত্তর পড়া গেল না (শেষ সমস্যা: %s)" % (FIX_ROUNDS + 1, problem))
 
     def pick_files(self, feature, index):
         data = self._ask(
@@ -357,7 +355,7 @@ class Builder:
         files = data.get("files")
         if not isinstance(files, list) or not files \
                 or len(files) > MAX_FILES:
-            raise BuildError("the model returned no usable file list")
+            raise BuildError("মডেল কোনো কাজে লাগার মতো ফাইল তালিকা দেয়নি")
         clean = []
         for f in files:
             if not isinstance(f, dict) or not isinstance(
@@ -438,9 +436,11 @@ class Builder:
         try:
             return self._build(feature, editor)
         except BuildError as e:
-            detail = str(e)
-            if not any(ord(c) > 127 for c in detail):
+            detail = str(e).strip()
+            if not detail:
                 detail = "আবার চেষ্টা করতে নতুন করে বলো।"
+            elif "আবার চেষ্টা" not in detail:
+                detail += " আবার চেষ্টা করতে নতুন করে বলো।"
             return "কাজটি নিরাপদে থেমেছে, কিছু live বা পাঠানো হয়নি। %s" % detail
         finally:
             self.lock.release()
@@ -448,7 +448,7 @@ class Builder:
     def _build(self, feature, editor):
         feature = feature.strip()[:800]
         if not feature:
-            return "Usage: build <the feature, in plain words>"
+            return "ব্যবহার: build <কী বানাতে হবে, সহজ কথায়>"
         bid = "%s-%s" % (safe_name(feature), time.strftime("%H%M%S"))
         branch = "envoyclaw/feat-" + bid
         self.note("prepare")
@@ -507,7 +507,7 @@ class Builder:
             self.git("fetch", "origin", self.base_branch)
             self.git("checkout", "-q", "-f", rec["branch"])
             if self.git("rev-parse", "HEAD").strip() != rec["head"]:
-                raise BuildError("the scratch branch moved; build again")
+                raise BuildError("কাজের branch নড়ে গেছে; আবার build করো")
             tip = self.git("rev-parse",
                            "origin/" + self.base_branch).strip()
             note = ""
@@ -519,20 +519,16 @@ class Builder:
                               self._git_env(), 120)[0]
                 if rc != 0:
                     self.git("rebase", "--abort", check=False)
-                    raise BuildError("main moved and the change no longer "
-                                     "applies cleanly; ask me again")
+                    raise BuildError("main এগিয়ে গেছে, তাই পরিবর্তনটা আর পরিষ্কারভাবে বসছে না; আবার বলো")
                 ok, out, count = self.tests()
                 if not ok:
-                    raise BuildError("main moved and the tests fail on top "
-                                     "of it; not pushing:\n%s"
+                    raise BuildError("main এগিয়ে গেছে আর তার উপরে test ফেল করছে; push করছি না:\n%s"
                                      % out[-300:])
                 note = " (rebased on newer main, tests re-run: %d)" % count
                 rec["head"] = self.git("rev-parse", "HEAD").strip()
             self.git("push", "origin", "HEAD:" + self.base_branch,
                      timeout=120)
-            return ("Pushed %s to %s%s. The repo's CI now tests and deploys "
-                    "it only if green; I have not confirmed the deploy. "
-                    "'rollback %s' pushes a revert." % (
+            return ("%s push হয়েছে %s%s-এ। repo-র CI এখন test করে, সবুজ হলেই deploy হবে; deploy হয়েছে আমি নিশ্চিত করতে পারিনি। 'rollback %s' দিলে ফেরানোর commit যাবে।" % (
                         rec["head"][:7], self.base_branch, note,
                         rec["id"]))
 
@@ -544,11 +540,10 @@ class Builder:
             self.git("revert", "--no-edit", rec["head"])
             ok, out, count = self.tests()
             if not ok:
-                raise BuildError("the revert fails the tests, not pushing:"
-                                 "\n%s" % out[-300:])
+                raise BuildError("ফেরানোর পর test ফেল করছে, push করছি না:\n%s" % out[-300:])
             self.git("push", "origin", "HEAD:" + self.base_branch,
                      timeout=120)
-            return "Reverted %s on %s (tests %d passed). CI redeploys." % (
+            return "%s ফেরানো হয়েছে %s-এ (test %d টা পাস)। CI আবার deploy করবে।" % (
                 rec["head"][:7], self.base_branch, count)
 
     def attach(self, editor):

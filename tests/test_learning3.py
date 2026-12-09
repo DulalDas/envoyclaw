@@ -148,7 +148,7 @@ class TuningTest(unittest.TestCase):
             seen.append(prompt)
             return '{"steps": []}'
         b = Brain(self.t.name, chain=ProviderChain([P("m", fn)]))
-        self.assertIn("Tuning applied", b.handle("o", "approve tuning abc123"))
+        self.assertIn("tune প্রয়োগ হয়েছে", b.handle("o", "approve tuning abc123"))
         b.handle("o", "please look at my emi page now")
         self.assertTrue(any("- use operate" in p for p in seen))
 

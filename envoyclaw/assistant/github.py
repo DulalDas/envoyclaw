@@ -37,7 +37,7 @@ def safe_path(path):
     if (not p or p == "." or p.startswith("..") or "\x00" in p
             or p.startswith(".git/") or p == ".git"
             or not p.lower().endswith(TEXT_EXT)):
-        raise GithubError("path not allowed: %s" % path)
+        raise GithubError("এই path চলবে না: %s" % path)
     return p
 
 
@@ -65,8 +65,7 @@ class Github:
     def _token(self):
         t = self.env.get("ENVOYCLAW_GITHUB_TOKEN", "")
         if not t:
-            raise GithubError("GitHub is not connected (set "
-                              "ENVOYCLAW_GITHUB_TOKEN)")
+            raise GithubError("GitHub যুক্ত করা নেই (ENVOYCLAW_GITHUB_TOKEN সেট করো)")
         return t
 
     def _http(self, method, path, body=None):
@@ -81,16 +80,16 @@ class Github:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read().decode() or "null")
         except urllib.error.HTTPError as e:
-            raise GithubError("GitHub returned HTTP %d" % e.code, e.code)
+            raise GithubError("GitHub HTTP %d ফিরিয়েছে" % e.code, e.code)
         except (urllib.error.URLError, OSError, ValueError) as e:
-            raise GithubError("GitHub call failed: %s" % type(e).__name__)
+            raise GithubError("GitHub-এ কল হয়নি: %s" % type(e).__name__)
 
     def repo(self, name):
         name = name.strip()
         if "/" not in name:
             name = "%s/%s" % (self.owner, name)
         if not REPO_RE.match(name):
-            raise GithubError("not a valid repo name")
+            raise GithubError("repo-র নাম ঠিক নেই")
         return name
 
     # reads
@@ -137,13 +136,13 @@ class Github:
         runs = data.get("workflow_runs", [])
         return "\n".join("%s %s %s" % (x["head_sha"][:7], x["status"],
                                        x.get("conclusion") or "-")
-                         for x in runs) or "No CI runs."
+                         for x in runs) or "কোনো CI run নেই।"
 
     def create_issue(self, name, title, body):
         r = self.repo(name)
         d = self.http("POST", "/repos/%s/issues" % r,
                       {"title": title, "body": body})
-        return "Created issue #%d: %s" % (d["number"], d["html_url"])
+        return "issue #%d খোলা হয়েছে: %s" % (d["number"], d["html_url"])
 
 
     # ---- write previews (staged; run only on a typed apply) -----------
@@ -166,31 +165,30 @@ class Github:
                 return None, None
             raise
         if isinstance(d, list) or d.get("encoding") != "base64":
-            raise GithubError("%s is not a plain text file" % path)
+            raise GithubError("%s কোনো সাধারণ টেক্সট ফাইল নয়" % path)
         try:
             text = base64.b64decode(d["content"]).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
-            raise GithubError("%s is not UTF-8 text" % path)
+            raise GithubError("%s UTF-8 টেক্সট নয়" % path)
         return text, d["sha"]
 
     def stage_commit(self, arg, editor):
         m = re.match(r"(\S+)\s+(\S+)\s*::\s*(.+)$", arg, re.DOTALL)
         if not m:
-            return "Usage: gh commit <repo[@branch]> <path> :: <what to change>"
+            return "ব্যবহার: gh commit <repo[@branch]> <path> :: <কী বদলাতে হবে>"
         self._token()
         r, branch = self._split_branch(m.group(1))
         path = safe_path(m.group(2))
         if path.startswith(".github/") or "/.github/" in path:
-            raise GithubError("workflow files are not editable from chat")
+            raise GithubError("workflow ফাইল চ্যাট থেকে বদলানো যায় না")
         instruction = m.group(3).strip()
         default, public = self._info(r)
         branch = branch or default
         old, old_sha = self._get_file(r, path, branch)
         if editor.chain is None:
-            raise GithubError("no model configured to write the change")
+            raise GithubError("পরিবর্তন লেখার জন্য কোনো মডেল সেট করা নেই")
         if old is not None and len(old.encode()) > MAX_BYTES:
-            raise GithubError("file is over %d bytes; too big to edit in "
-                              "one go" % MAX_BYTES)
+            raise GithubError("ফাইলটা %d বাইটের বেশি; একবারে edit করা যাবে না" % MAX_BYTES)
         new = clean_model_file(editor.chain.chat([{
             "role": "user",
             "content": "Edit the file below as instructed. Reply with the "
@@ -204,10 +202,9 @@ class Github:
             if old.endswith("\n") and not new.endswith("\n"):
                 new += "\n"
             if new == old:
-                return "The model proposed no change. Nothing stored."
+                return "মডেল কোনো পরিবর্তন দেয়নি। কিছুই রাখা হয়নি।"
             if len(new) < len(old) * 0.5:
-                raise GithubError("proposed file is under half the size of "
-                                  "the original; refusing as likely damage")
+                raise GithubError("নতুন ফাইলটা আগেরটার অর্ধেকেরও কম, নষ্ট হয়েছে ভেবে থামলাম")
         diff = "\n".join(difflib.unified_diff(
             (old or "").splitlines(), new.splitlines(), "a/" + path,
             "b/" + path, lineterm="", n=2))
@@ -217,44 +214,39 @@ class Github:
             "kind": "gh_commit", "repo": r, "branch": branch, "path": path,
             "old": old, "old_sha": old_sha, "new": new,
             "message": "EnvoyClaw: " + instruction[:70].replace("\n", " ")})
-        return ("PREVIEW only, nothing committed.\nRepo: %s (%s) branch %s"
-                "\n%s\n\nChange id %s. Reply 'apply %s' to commit it%s. "
-                "'rollback %s' undoes it afterwards." % (
+        return ("শুধু PREVIEW, কিছুই commit হয়নি।\nRepo: %s (%s), branch %s\n%s\n\nchange id %s। commit করতে 'apply %s' লিখো%s। পরে ফেরাতে 'rollback %s'।" % (
                     r, "PUBLIC" if public else "private", branch, diff,
-                    eid, eid, " (visible to everyone)" if public else "",
+                    eid, eid, " (সবাই দেখতে পাবে)" if public else "",
                     eid))
 
     def stage_revert(self, arg, editor):
         parts = arg.split()
         if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{7,40}", parts[1]):
-            return "Usage: gh revert <repo> <commit sha>"
+            return "ব্যবহার: gh revert <repo> <commit sha>"
         self._token()
         r = self.repo(parts[0])
         default, public = self._info(r)
         c = self.http("GET", "/repos/%s/commits/%s" % (r, parts[1]))
         files = c.get("files") or []
         if not files or len(files) > 5 or len(c.get("parents", [])) != 1:
-            raise GithubError("can only revert a normal commit touching "
-                              "1-5 files")
+            raise GithubError("শুধু ১-৫টা ফাইল ছোঁয়া সাধারণ commit ফেরানো যায়")
         parent = c["parents"][0]["sha"]
         plan = []
         for f in files:
             if f.get("status") not in ("added", "modified", "removed"):
-                raise GithubError("renamed or odd file in that commit; "
-                                  "not reverting automatically")
+                raise GithubError("ওই commit-এ rename বা অদ্ভুত ফাইল আছে; নিজে থেকে ফেরাচ্ছি না")
             path = safe_path(f["filename"])
             head, head_sha = self._get_file(r, path, default)
             if f["status"] == "removed":
                 if head is not None:
-                    raise GithubError("%s exists again; revert by hand"
+                    raise GithubError("%s আবার এসে গেছে; হাতে ফেরাও"
                                       % path)
                 before, _ = self._get_file(r, path, parent)
                 plan.append({"path": path, "action": "restore",
                              "text": before})
                 continue
             if head_sha != f.get("sha"):
-                raise GithubError("%s changed after that commit; revert by "
-                                  "hand" % path)
+                raise GithubError("%s ওই commit-এর পরে বদলেছে; হাতে ফেরাও" % path)
             if f["status"] == "added":
                 plan.append({"path": path, "action": "delete",
                              "head_sha": head_sha})
@@ -266,9 +258,7 @@ class Github:
             "kind": "gh_revert", "repo": r, "branch": default,
             "target": parts[1], "plan": plan,
             "message": "EnvoyClaw: revert %s" % parts[1][:7]})
-        return ("PREVIEW only, nothing changed.\nRevert %s in %s (%s) "
-                "branch %s:\n%s\n\nChange id %s. Reply 'apply %s' to do "
-                "it." % (parts[1][:7], r, "PUBLIC" if public else "private",
+        return ("শুধু PREVIEW, কিছু বদলায়নি।\n%s ফেরাব %s (%s)-এ, branch %s:\n%s\n\nchange id %s। করতে 'apply %s' লিখো।" % (parts[1][:7], r, "PUBLIC" if public else "private",
                          default, "\n".join("- %s %s" % (p["action"],
                                                         p["path"])
                                             for p in plan), eid, eid))
@@ -276,7 +266,7 @@ class Github:
     def stage_deploy(self, arg, editor):
         parts = arg.split()
         if not parts:
-            return "Usage: gh deploy <repo> [workflow.yml] [branch]"
+            return "ব্যবহার: gh deploy <repo> [workflow.yml] [branch]"
         self._token()
         r = self.repo(parts[0])
         default, public = self._info(r)
@@ -288,17 +278,14 @@ class Github:
             pick = [w for w in flows if "deploy" in (
                 w.get("path", "") + w.get("name", "")).lower()] or flows
             if not pick:
-                return "No workflows in %s, nothing to deploy." % r
+                return "%s-এ কোনো workflow নেই, deploy করার কিছু নেই।" % r
             wf = os.path.basename(pick[0]["path"])
         if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", wf) \
                 or not re.fullmatch(r"[A-Za-z0-9_./-]+", ref):
-            raise GithubError("bad workflow or branch name")
+            raise GithubError("workflow বা branch-এর নাম ঠিক নেই")
         eid = editor.stage({"kind": "gh_deploy", "repo": r, "workflow": wf,
                             "ref": ref})
-        return ("PREVIEW only, nothing started.\nRun workflow %s on %s "
-                "of %s (%s). Pushes to the default branch already deploy "
-                "through CI when it is green.\n\nChange id %s. Reply "
-                "'apply %s' to start it." % (
+        return ("শুধু PREVIEW, কিছু শুরু হয়নি।\n%s-এর %s-এ workflow %s চালাব (%s)। default branch-এ push হলে CI সবুজ হলেই deploy হয়ে যায়।\n\nchange id %s। শুরু করতে 'apply %s' লিখো।" % (
                     wf, ref, r, "PUBLIC" if public else "private", eid, eid))
 
     # ---- executors, called by Editor.apply / Editor.rollback ----------
@@ -317,12 +304,11 @@ class Github:
         r, path, branch = rec["repo"], rec["path"], rec["branch"]
         live, sha = self._get_file(r, path, branch)
         if sha != rec["old_sha"]:
-            raise GithubError("%s changed on GitHub since the preview; "
-                              "make a new preview" % path)
+            raise GithubError("preview-এর পর %s GitHub-এ বদলেছে; নতুন preview বানাও" % path)
         d = self._put(r, path, rec["new"], branch, rec["message"], sha)
         rec["commit"] = d["commit"]["sha"]
         rec["new_sha"] = d["content"]["sha"]
-        return "Committed %s to %s %s: %s. 'rollback %s' undoes it." % (
+        return "%s commit হয়েছে %s %s-এ: %s। 'rollback %s' দিলে ফিরে যাবে।" % (
             d["commit"]["sha"][:7], r, branch,
             d["commit"].get("html_url", ""), rec["id"])
 
@@ -330,14 +316,13 @@ class Github:
         r, path, branch = rec["repo"], rec["path"], rec["branch"]
         live, sha = self._get_file(r, path, branch)
         if sha != rec.get("new_sha"):
-            raise GithubError("%s changed again after this commit; not "
-                              "rolling back over newer work" % path)
+            raise GithubError("এই commit-এর পর %s আবার বদলেছে; নতুন কাজের উপর দিয়ে ফেরাচ্ছি না" % path)
         msg = "EnvoyClaw: rollback %s" % rec["id"]
         if rec["old"] is None:
             d = self._delete(r, path, branch, msg, sha)
         else:
             d = self._put(r, path, rec["old"], branch, msg, sha)
-        return "Rolled back: %s is as before (commit %s)." % (
+        return "ফিরিয়ে নিলাম: %s আগের মতোই আছে (commit %s)।" % (
             path, d["commit"]["sha"][:7])
 
     def exec_revert(self, rec):
@@ -346,16 +331,14 @@ class Github:
         for p in rec["plan"]:
             live, sha = self._get_file(r, p["path"], branch)
             if sha != p.get("head_sha"):
-                raise GithubError("%s changed since the preview; make a "
-                                  "new preview (%d file(s) already "
-                                  "reverted)" % (p["path"], len(done)))
+                raise GithubError("preview-এর পর %s বদলেছে; নতুন preview বানাও (%d টা ফাইল আগেই ফেরানো হয়েছে)" % (p["path"], len(done)))
             if p["action"] == "delete":
                 d = self._delete(r, p["path"], branch, rec["message"], sha)
             else:
                 d = self._put(r, p["path"], p["text"], branch,
                               rec["message"], sha)
             done.append(d["commit"]["sha"][:7])
-        return "Reverted %s in %s: commits %s." % (
+        return "%s ফেরানো হয়েছে %s-এ: commit %s।" % (
             rec["target"][:7], r, ", ".join(done))
 
     def exec_deploy(self, rec):
@@ -364,11 +347,9 @@ class Github:
                 rec["repo"], rec["workflow"]), {"ref": rec["ref"]})
         except GithubError as e:
             if e.code == 422:
-                raise GithubError("that workflow has no manual trigger "
-                                  "(workflow_dispatch); a push to main "
-                                  "deploys it through CI instead")
+                raise GithubError("ওই workflow হাতে চালানো যায় না (workflow_dispatch নেই); main-এ push হলে CI দিয়ে deploy হবে")
             raise
-        return "Started %s on %s. Check with: gh ci %s" % (
+        return "%s শুরু হয়েছে %s-এ। দেখতে: gh ci %s" % (
             rec["workflow"], rec["ref"], rec["repo"])
 
     def attach(self, editor):
@@ -405,12 +386,6 @@ class Github:
             eid = editor.stage({"kind": "gh_issue", "repo": r,
                                 "title": title.strip()[:200],
                                 "body": body.strip()[:4000]})
-            return ("PREVIEW only, nothing created.\nRepo: %s\nTitle: %s\n"
-                    "Body: %s\n\nChange id %s. Reply 'apply %s' to create "
-                    "it." % (r, title.strip()[:200], body.strip()[:300],
+            return ("শুধু PREVIEW, কিছু খোলা হয়নি।\nRepo: %s\nশিরোনাম: %s\nবর্ণনা: %s\n\nchange id %s। খুলতে 'apply %s' লিখো।" % (r, title.strip()[:200], body.strip()[:300],
                              eid, eid, ))
-        return ("Usage: gh repos | gh commits <repo> | gh issues <repo> | "
-                "gh prs <repo> | "
-                "gh ci <repo> | gh issue <repo> :: <title> | <body> | "
-                "gh commit <repo> <path> :: <change> | gh revert <repo> "
-                "<sha> | gh deploy <repo> [workflow] [branch]")
+        return ("ব্যবহার: gh repos | gh commits <repo> | gh issues <repo> | gh prs <repo> | gh ci <repo> | gh issue <repo> :: <title> | <body> | gh commit <repo> <path> :: <change> | gh revert <repo> <sha> | gh deploy <repo> [workflow] [branch]")

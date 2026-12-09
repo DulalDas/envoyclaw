@@ -97,7 +97,7 @@ class CpanelTest(unittest.TestCase):
         os.environ.pop("CP_TOKEN")
         with self.assertRaises(AdminError) as c:
             self.cp.handle("main Cron list_cron")
-        self.assertIn("not set", str(c.exception))
+        self.assertIn("সেট করা নেই", str(c.exception))
         os.environ["CP_TOKEN"] = "t"
         with self.assertRaises(AdminError):
             self.cp.handle("main Cron/../x list_cron")

@@ -65,9 +65,9 @@ class SiteResolveTest(unittest.TestCase):
             "<body>hello world, a page</body></html>"))])
         ed = Editor(self.home, self.cfg, chain=chain)
         out = ed.propose("loadbro.net index.html :: change the title")
-        self.assertIn("PREVIEW only", out)
-        self.assertIn("nothing changed on loadbro", out)
-        self.assertIn("Change id", out)
+        self.assertIn("শুধু PREVIEW", out)
+        self.assertIn("loadbro-এ কিছু বদলায়নি", out)
+        self.assertIn("change id", out)
         self.assertIn("New", out)
 
     def test_www_and_https_forms_resolve(self):
@@ -75,14 +75,14 @@ class SiteResolveTest(unittest.TestCase):
         ed = Editor(self.home, self.cfg, chain=chain)
         for name in ("https://www.loadbro.net/", "LOADBRO.NET", "loadbro"):
             out = ed.propose("%s index.html :: change something" % name)
-            self.assertIn("PREVIEW only", out, name)
+            self.assertIn("শুধু PREVIEW", out, name)
 
     def test_known_site_without_a_backend_says_so(self):
         ed = Editor(self.home, {"sites": {}}, chain=None)
         with self.assertRaises(EditError) as ctx:
             ed.propose("loadbro.net index.html :: change the title")
         msg = str(ctx.exception)
-        self.assertIn("is known", msg)
+        self.assertIn("জানা", msg)
         bn = guard.friendly_error(msg, "banglish")
         self.assertIn("চিনি", bn)
         for word in ("backend", "config", "sites"):
@@ -99,7 +99,7 @@ class SiteResolveTest(unittest.TestCase):
             "loadbro.net index.html :: change the page title")
         out = str(b.handle("o", "loadbro.net er title koro, preview dekhao, "
                                 "live koro na"))
-        self.assertIn("PREVIEW only", out)
+        self.assertIn("শুধু PREVIEW", out)
         self.assertNotIn("চিনি না", out)
 
 

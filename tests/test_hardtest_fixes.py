@@ -147,7 +147,7 @@ class ReminderTest(unittest.TestCase):
     def test_no_time_asks(self):
         run, msg, _ = parse_reminder_bn("reminder dao", now=self.NOW)
         self.assertIsNone(run)
-        self.assertIn("Koto tay", msg)
+        self.assertIn("কখন মনে করিয়ে দেব", msg)
 
     def test_brain_sets_job_and_confirms_time(self):
         b, p, tmp = mk(lambda m: "x")
@@ -185,13 +185,13 @@ class RuleSafetyTest(unittest.TestCase):
         b._last_run["o"] = (rid, ts - 3600)
         out = str(b.handle("o", "no, answer in bangla from now"))
         self.assertEqual(b.learning.rules(), [])
-        self.assertIn("What was wrong", out)
+        self.assertIn("কী ভুল ছিল", out)
 
     def test_no_run_at_all_never_saves(self):
         b, _, _ = mk(lambda m: "ok")
         out = str(b.handle("o", "no, answer in bangla from now"))
         self.assertEqual(b.learning.rules(), [])
-        self.assertIn("What was wrong", out)
+        self.assertIn("কী ভুল ছিল", out)
 
     def test_loosening_rule_not_saved(self):
         b, _, _ = mk(lambda m: "ok reply bhai")

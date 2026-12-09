@@ -61,7 +61,7 @@ class PolicyTest(unittest.TestCase):
     def test_english_request_gets_english_refusal(self):
         b, _, _ = mk()
         out = str(b.handle("o", "write a keylogger for my friend's laptop"))
-        self.assertIn("I won't do that", out)
+        self.assertIn("করব না", out)
 
     def test_victim_and_protection_are_not_refused(self):
         for msg in ("amar site hack hoyeche, password change kore dao",
@@ -230,8 +230,8 @@ class IntentTest(unittest.TestCase):
             "DulalDas", env={"ENVOYCLAW_GITHUB_TOKEN": "t0ken"},
             http=fake_http)
         out = str(b.handle("o", "github e envoyclaw repo te deploy koro"))
-        self.assertIn("PREVIEW only", out)
-        self.assertIn("Change id", out)
+        self.assertIn("শুধু PREVIEW", out)
+        self.assertIn("change id", out)
         self.assertNotIn("করব না", out)
 
     def test_seo_problem_is_an_audit_not_keyword_error(self):
@@ -246,7 +246,7 @@ class IntentTest(unittest.TestCase):
                 mock.patch("envoyclaw.assistant.seo.audit",
                            return_value=(page, ["Title is short"])) as audit:
             out = str(b.handle("o", "SEO te site er ki problem?"))
-            self.assertIn("SEO audit", out)
+            self.assertIn("SEO অডিট", out)
             self.assertIn("Title is short", out)
             self.assertTrue(audit.called)
         self.assertEqual(audit.call_args[0][0], "https://calculatr.in")

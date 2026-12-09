@@ -88,7 +88,7 @@ class MediaTest(unittest.TestCase):
         seen = []
 
         class C:
-            def chat(self, messages, max_tokens=0):
+            def chat(self, messages, max_tokens=0, **kw):
                 seen.append(messages)
                 return "a cat"
         self.assertEqual(media.describe_image(C(), b"\x89PNG", "image/png"),
@@ -157,10 +157,10 @@ class GithubTest(unittest.TestCase):
                                   env={"ENVOYCLAW_GITHUB_TOKEN": "t"},
                                   http=fake)
         out = b.handle("o", "gh issue envoyclaw :: Add dark mode | please")
-        self.assertIn("PREVIEW only", out)
+        self.assertIn("শুধু PREVIEW", out)
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
-        eid = out.split("Change id ")[1][:8]
-        self.assertIn("Created issue #7", b.handle("o", "apply " + eid))
+        eid = out.split("change id ")[1][:8]
+        self.assertIn("issue #7 খোলা হয়েছে", b.handle("o", "apply " + eid))
         self.assertEqual(len([c for c in fake.calls if c[0] == "POST"]), 1)
         again = b.handle("o", "apply " + eid)
         self.assertIn("preview", again)
@@ -229,7 +229,7 @@ class TelegramMediaTest(unittest.TestCase):
             out = b.handle_media("o", "voice", b"x", "audio/ogg", "")
         finally:
             media.transcribe = orig
-        self.assertIn("never sent by voice", out)
+        self.assertIn("ভয়েসে দিলে হবে না", out)
 
 
 @unittest.skipUnless(os.environ.get("ENVOYCLAW_BROWSER_TEST") and
@@ -315,7 +315,7 @@ class SelfKnowledgeTest(unittest.TestCase):
         seen = []
 
         class C:
-            def chat(self, messages, max_tokens=0):
+            def chat(self, messages, max_tokens=0, **kw):
                 seen.append(messages)
                 return "yes"
         b = Brain(self.chat_home(), chain=C())
@@ -349,7 +349,7 @@ class SelfKnowledgeTest(unittest.TestCase):
     def test_url_failure_is_plain_error(self):
         b = Brain(self.chat_home(), chain=None)
         out = b.handle("o", "check http://127.0.0.1:22/")
-        self.assertIn("Could not open that page", out)
+        self.assertIn("পেজ খোলা যায়নি", out)
 
 
 class ScriptedChain:
@@ -359,7 +359,7 @@ class ScriptedChain:
     def __init__(self, route_json, answer="DONE"):
         self.route_json, self.answer, self.prompts = route_json, answer, []
 
-    def chat(self, messages, max_tokens=0):
+    def chat(self, messages, max_tokens=0, **kw):
         content = messages[-1]["content"]
         self.prompts.append(content)
         self.systems = getattr(self, "systems", []) + [messages[0]["content"]]

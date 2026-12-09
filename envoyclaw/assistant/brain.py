@@ -449,8 +449,7 @@ class Brain:
                 return guard.say(
                     lang, "কোনটা ভুল ছিল, আর ঠিক কী হওয়া উচিত? এক লাইনে বলো, "
                     "আমি মনে রাখব।",
-                    "What was wrong, and what should it have been? One "
-                    "line is enough and I'll remember it.")
+                    "কী ভুল ছিল, আর কী হওয়া উচিত ছিল? এক লাইনেই যথেষ্ট, মনে রাখব।")
             try:
                 cid, rule = self.learning.add_correction(
                     last, text, self._model_or_none())
@@ -517,7 +516,7 @@ class Brain:
             meta = tuning.propose(self.home, self.learning, self.suite,
                                   chain, self._cfg) if chain else None
             return tuning.format_proposal(meta) if meta else \
-                "Nothing to tune yet: no rated-down answers or corrections."
+                "এখনও tune করার কিছু নেই: কোনো উত্তর খারাপ বলে চিহ্নিত হয়নি, শুধরানোও হয়নি।"
         if low == "tuning":
             ps = tuning.proposals(self.home)
             hints = tuning.load_hints(self.home)
@@ -529,13 +528,13 @@ class Brain:
         if low.startswith("approve tuning "):
             ok, why = tuning.apply(self.home, low.split()[-1],
                                    owner_approved=True)
-            return "Tuning applied." if ok else "Not applied: " + why
+            return "tune প্রয়োগ হয়েছে।" if ok else "প্রয়োগ হয়নি: " + why
         if low.startswith("reject tuning "):
             return "Rejected." if tuning.reject(
-                self.home, low.split()[-1]) else "No such open proposal."
+                self.home, low.split()[-1]) else "এমন কোনো খোলা প্রস্তাব নেই।"
         if low == "revert tuning":
-            return "Reverted." if tuning.revert(self.home) else \
-                "Nothing to revert."
+            return "ফিরিয়ে নিলাম।" if tuning.revert(self.home) else \
+                "ফেরানোর কিছু নেই।"
         return None
 
     def _hints(self, text):
@@ -553,14 +552,13 @@ class Brain:
         """Thumbs up/down on a run (button tap or typed emoji)."""
         run = self.learning.rate(run_id, score)
         if run is None:
-            return "That answer is too old to rate."
+            return "উত্তরটা এত পুরনো যে রেট দেওয়া যাবে না।"
         if score > 0:
             added = self.suite.add_from_run(run)
             return "\U0001f44d Noted." + (
-                " Saved as a regression test." if added else "")
+                " regression test হিসেবে রেখে দিলাম।" if added else "")
         self._pending[sender] = run_id
-        return ("\U0001f44e Noted. Ki chaichile? Ek line e bolo, ami rule "
-                "baniye rakhbo.")
+        return ("👎 নোট করলাম। কী চাইছিলে? এক লাইনে বলো, আমি rule বানিয়ে রাখব।")
 
     def _save_correction(self, sender, run_id, wanted):
         run = self.learning.get_run(run_id)
@@ -571,26 +569,25 @@ class Brain:
             return ("এটা নিরাপত্তা ঢিলে করে, তাই rule হিসেবে save করিনি।")
         except Exception:
             return "সেভ করতে পারিনি। আবার বলো।"
-        return "Rule saved [%s]: %s" % (cid, rule[:200])
+        return "rule রাখা হয়েছে [%s]: %s" % (cid, rule[:200])
 
     def _learning_text(self, low):
         """rules / forget rule <id> / lessons / suite / suite run."""
         if low == "rules":
             rules = self.learning.rules()
             return "\n".join("%s  %s" % (r["id"], r["rule"][:120])
-                             for r in rules) or "No rules learned yet."
+                             for r in rules) or "এখনও কোনো rule শেখা হয়নি।"
         if low.startswith("forget rule "):
             ok = self.learning.forget_rule(low.split()[-1])
-            return "Rule removed." if ok else "No active rule with that id."
+            return "rule মুছে দিলাম।" if ok else "ওই id-তে কোনো চালু rule নেই।"
         if low == "lessons":
             ls = self.learning.lessons()[:15]
             return "\n".join("%s  +%d/-%d  %s" % (
                 l["id"], l["helped"], l["failed"], l["text"][:100])
-                for l in ls) or "No lessons yet."
+                for l in ls) or "এখনও কোনো lesson নেই।"
         if low in ("learning", "what did you learn"):
             st = self.learning.rating_stats()
-            return ("Learning: %d rules, %d lessons, thumbs %d up / %d down"
-                    " over %d runs, %d regression cases." % (
+            return ("শেখা: %d টা rule, %d টা lesson, %d টা চালানায় 👍 %d / 👎 %d, regression case %d টা।" % (
                         len(self.learning.rules()),
                         len(self.learning.lessons()), st["up"], st["down"],
                         st["runs"], len(self.suite.cases(1000))))
@@ -601,29 +598,29 @@ class Brain:
             from .. import routing
             stats = getattr(self._model_or_none(), "stats", None)
             if stats is None:
-                return "No model usage recorded yet."
+                return "এখনও কোনো মডেল ব্যবহারের হিসেব নেই।"
             names = [p.name for p in self._model().providers]
             return routing.format_usage(stats.usage(names))
         if low == "profile":
             ps = self.prefs.list()
             return "\n".join("%s  %s" % (p["id"], p["value"][:120])
-                             for p in ps) or "Nothing learned about you yet."
+                             for p in ps) or "তোমার সম্পর্কে এখনও কিছু শেখা হয়নি।"
         if low.startswith("forget pref "):
             ok = self.prefs.forget(low.split()[-1])
-            return "Preference removed." if ok else "No preference with that id."
+            return "পছন্দটা মুছে দিলাম।" if ok else "ওই id-তে কোনো পছন্দ নেই।"
         if low == "autopsies":
             rows = autopsy.list_autopsies(self.home)
             return "\n".join("%s  %-14s %s" % r for r in rows) or \
-                "No failed tasks."
+                "কোনো কাজ ব্যর্থ হয়নি।"
         if low == "suite":
             cs = self.suite.cases(15)
             return "\n".join("%s  %s -> %s" % (
                 c["id"], c["request"][:45], c["expect_tools"])
-                for c in cs) or "The suite is empty."
+                for c in cs) or "suite খালি।"
         if low == "suite run":
             chain = self._model_or_none()
             if chain is None:
-                return "No model configured, cannot replay the suite."
+                return "কোনো মডেল সেট করা নেই, তাই suite আবার চালাতে পারছি না।"
             return evalsuite.format_report(
                 evalsuite.replay(self.suite, chain, self._cfg))
         return None
@@ -633,7 +630,7 @@ class Brain:
         low = text.lower()
 
         if self.handoff.offer(text):  # an answer to a captcha/confirm ask
-            return "Got it."
+            return "বুঝেছি।"
 
         lang = self._lang or guard.language(text)
         if guard.contradictory(text):
@@ -648,12 +645,11 @@ class Brain:
             if not ids:
                 return guard.say(
                     lang, "এখন কোনো approval অপেক্ষায় নেই। কী করব, বলো।",
-                    "No approval is waiting right now. What should I do?")
+                    "এখন কোনো approval অপেক্ষায় নেই। কী করতে হবে বলো?")
             return guard.say(
                 lang, "একটা পরিবর্তন approval-এর অপেক্ষায় আছে। live করতে "
                 "চাইলে শুধু 'yes' লিখো।",
-                "One change is waiting for approval. Type 'yes' to make it "
-                "live.")
+                "একটা পরিবর্তন approval-এর অপেক্ষায়। live করতে 'yes' লিখো।")
 
         if low in ("backup confirm", "confirm backup"):
             return self._backup_confirm(sender, lang)
@@ -694,7 +690,7 @@ class Brain:
         if low.startswith("remember "):
             note = text[len("remember "):].strip()
             if not note:
-                return "Remember what?"
+                return "কী মনে রাখব?"
             topic, _, body = note.partition(":")
             if body:
                 self.memory.remember(topic.strip(), body.strip())
@@ -704,7 +700,7 @@ class Brain:
 
         if low.startswith(("what do you remember", "recall")):
             hits = self.memory.recall(text)
-            return "\n".join(hits) if hits else "Nothing stored about that."
+            return "\n".join(hits) if hits else "ওটা নিয়ে কিছুই রাখা নেই।"
 
         if low.startswith("remind me"):
             run_at, note = parse_reminder(text)
@@ -715,14 +711,14 @@ class Brain:
             sched.close()
             import time as _t
             when = _t.strftime("%a %d %b %Y, %H:%M", _t.localtime(run_at))
-            return "Reminder set for %s: %s" % (when, note)
+            return "%s-এ মনে করিয়ে দেব: %s" % (when, note)
 
         if low == "jobs":
             sched = Scheduler(self.home)
             jobs = sched.list_jobs()
             sched.close()
             if not jobs:
-                return "No scheduled jobs."
+                return "কোনো scheduled কাজ নেই।"
             return "\n".join("%s  %-9s %s" % (j["id"], j["kind"],
                                               j["prompt"][:60])
                              for j in jobs)
@@ -732,7 +728,7 @@ class Brain:
             sched = Scheduler(self.home)
             ok = sched.remove(job_id)
             sched.close()
-            return "Job cancelled." if ok else "No job with that id."
+            return "কাজটা বাতিল করলাম।" if ok else "ওই id-তে কোনো কাজ নেই।"
 
         if (REMIND_WORD.search(low) and not low.startswith("remind me")):
             if not (_LIST_WORDS.search(low) and not _DAY_OR_TIME.search(low)):
@@ -741,8 +737,7 @@ class Brain:
         if self._vague_request(sender, low):
             return guard.say(
                 lang, "কোনটা ঠিক করব? একটু বলো, কোন সাইট বা কোন কাজের কথা বলছ।",
-                "Which one do you mean? Tell me the site or task and I'll do "
-                "it.")
+                "কোনটার কথা বলছ? সাইট বা কাজটা বলো, করে দিই।")
 
         canon = intents_mod.match(text, router_mod.known_sites(self._cfg))
         if canon and canon.lower() != low:
@@ -758,14 +753,12 @@ class Brain:
                         "'%s' নামে কোনো পরিবর্তন অপেক্ষায় নেই। আগে 'edit' "
                         "দিয়ে preview নাও, তারপর 'apply %s' লিখো।" % (
                             cid, cid),
-                        "There is no pending change '%s'. Make a preview "
-                        "with 'edit' first, then apply it." % cid)
+                        "'%s' নামে কোনো অপেক্ষারত পরিবর্তন নেই। আগে 'edit' দিয়ে preview বানাও, তারপর apply করো।" % cid)
                 return guard.say(
                     lang,
                     "%s আগে preview লাগে। আগে 'edit' দিয়ে preview নাও, তারপর "
                     "'apply <id>' লিখো।" % cap.name,
-                    "%s needs a preview first: 'edit' to preview, then "
-                    "'apply <id>'." % cap.name)
+                    "%s-এর আগে preview লাগবে: 'edit' দিয়ে preview দেখো, তারপর 'apply <id>'।" % cap.name)
             try:
                 return cap.handler(arg)
             except (seo_mod.SeoError, gsc_mod.GscError,
@@ -807,7 +800,7 @@ class Brain:
                      if t["status"] not in ("done", "cancelled")]
             master.close()
             if not tasks:
-                return "No open tasks."
+                return "কোনো খোলা কাজ নেই।"
             return "\n".join("%s  %-10s %s" % (t["id"], t["status"],
                                                t["title"][:50])
                              for t in tasks)
@@ -816,7 +809,7 @@ class Brain:
             learner = Learner(self.home, chain=self.chain)
             props = learner.proposals()
             if not props:
-                return "No self-improvement proposals."
+                return "নিজেকে বদলানোর কোনো প্রস্তাব নেই।"
             return "\n".join("%s  %-15s %s: %s" % (
                 p["id"], p["status"], p["skill"], p["reason"][:50])
                 for p in props)
@@ -828,8 +821,8 @@ class Brain:
             skills_dir = os.path.join(self.home, "skills")
             ok, why = learner.apply_proposal(pid, skills_dir,
                                              owner_approved=True)
-            return ("Proposal applied." if ok
-                    else "Not applied: " + why)
+            return ("প্রস্তাব প্রয়োগ হয়েছে।" if ok
+                    else "প্রয়োগ হয়নি: " + why)
 
         if self._cfg.get("default_mode", "goal") == "chat":
             auto = self._url_intent(text)
@@ -928,8 +921,7 @@ class Brain:
                     "শুরু হলে জানাব।")
         return guard.say(self._lang or "banglish",
                          "এখন কোনো build চলছে না। কী বানাতে হবে বলো।",
-                         "No build is running right now. Tell me what to "
-                         "build.")
+                         "এখন কোনো build চলছে না। কী বানাতে হবে বলো।")
 
     def resume_build(self):
         """After a restart: a build that was running was cut off. Resume
@@ -1086,7 +1078,7 @@ class Brain:
         if len(ids) > 1:
             return guard.say(
                 lang, "একাধিক কাজ approval-এর অপেক্ষায়। কোনটা, সেটা বলো।",
-                "More than one change is waiting. Tell me which one.")
+                "একাধিক পরিবর্তন অপেক্ষায় আছে। কোনটা বলো।")
         hist = self._hist.get(sender) if sender else []
         asked = bool(hist) and hist[-1][0] == "assistant" and \
             hist[-1][1].rstrip().endswith("?")
@@ -1095,7 +1087,7 @@ class Brain:
             return None  # he is answering my question: carry on
         return guard.say(
             lang, "এখন কোনো approval অপেক্ষায় নেই। কী করব, বলো।",
-            "No approval is waiting right now. What should I do?")
+            "এখন কোনো approval অপেক্ষায় নেই। কী করতে হবে বলো?")
 
     def _capabilities(self, lang):
         return guard.say(
@@ -1199,7 +1191,7 @@ class Brain:
         self._fb["tools"] = ["reminder"]
         return guard.say(
             lang, "ঠিক আছে, %s তে মনে করিয়ে দেব: %s" % (when, note),
-            "Done. I'll remind you at %s: %s" % (when, note))
+            "হয়ে গেছে। %s-এ মনে করিয়ে দেব: %s" % (when, note))
 
     def _study(self, arg):
         def search(q):
@@ -1280,8 +1272,7 @@ class Brain:
             if rest.startswith("::"):
                 rest = rest[2:].strip()
         else:
-            return ("Usage: flow list | flow login <site> | flow run <site> "
-                    "<flow> [:: key=value | key=value]")
+            return ("ব্যবহার: flow list | flow login <site> | flow run <site> <flow> [:: key=value | key=value]")
         runner = self._runner()
         if self.notifier is None:  # CLI / tests: run inline
             try:
@@ -1301,8 +1292,7 @@ class Brain:
                 self._notify("flow %s on %s failed: %s" % (
                     flow, site, type(e).__name__))
         threading.Thread(target=work, daemon=True).start()
-        return "Started flow %s on %s. I will message you with the " \
-               "result (and ask if a captcha or approval is needed)." % (
+        return "%s-এ %s flow শুরু হয়েছে। ফল জানিয়ে দেব (captcha বা approval লাগলে জিজ্ঞেস করব)।" % (
                    flow, site)
 
     def _runner(self):
@@ -1317,8 +1307,7 @@ class Brain:
         else:
             m = re.match(r"(?i)cron ((?:\S+ ){4}\S+)\s*::\s*(.+)", arg)
             if not m:
-                return ("Usage: flow schedule daily HH:MM :: run <site> "
-                        "<flow>  (or: cron m h dom mon dow :: ...)")
+                return ("ব্যবহার: flow schedule daily HH:MM :: run <site> <flow>  (অথবা: cron m h dom mon dow :: ...)")
             expr = m.group(1)
             m = re.match(r"(.*)", m.group(2))
         cmd = arg.split("::", 1)[1].strip()
@@ -1327,9 +1316,7 @@ class Brain:
         sched = Scheduler(self.home)
         sched.add_cron("flow", expr, "RUN: flow " + cmd)
         sched.close()
-        return ("Scheduled (%s): flow %s. 'jobs' lists it, 'cancel job "
-                "<id>' removes it. Flows that need approval still ask "
-                "you each time." % (expr, cmd))
+        return ("schedule করা হয়েছে (%s): flow %s। 'jobs' দিলে দেখবে, 'cancel job <id>' দিলে মুছে যাবে। approval লাগা flow প্রতিবার তোমাকে জিজ্ঞেস করবে।" % (expr, cmd))
 
     SMART_ANSWER_WORDS = ("research", "analy", "plan", "strate", "idea",
                           "page", "content", "trending", "topic", "seo",
@@ -1346,7 +1333,7 @@ class Brain:
 
     def _shot(self, arg):
         url, path = self.browser.shot(arg)
-        return "Screenshot of " + url, path
+        return "screenshot নিলাম: " + url, path
 
     def handle_media(self, sender, kind, data, mime, caption):
         """Photo / voice note from the owner."""
@@ -1357,12 +1344,10 @@ class Brain:
         if kind == "voice":
             text = media_mod.transcribe(self._cfg, data, mime)
             if not text:
-                return "I could not hear anything in that voice note."
+                return "ভয়েস নোটে কিছু শুনতে পাইনি।"
             first = (text.lower().split() or [""])[0].strip(".,!?\"'")
             if first in VOICE_BLOCKED:
-                return ("Heard: %s\nApprovals (apply, rollback, confirm, "
-                        "backup, yes) must be typed, never sent by voice, "
-                        "because a misheard word could change something."
+                return ("শুনলাম: %s\napproval (apply, rollback, confirm, backup, yes) টাইপ করে দিতে হবে, ভয়েসে দিলে হবে না; ভুল শোনা শব্দে কিছু বদলে যেতে পারে।"
                         % text[:200])
             return "(heard: %s)\n\n%s" % (
                 secretscan.redact(text[:300]), self.handle(sender, text))
@@ -1463,7 +1448,7 @@ class Brain:
                 return self._audit(url)
             return self.browser.browse(url)
         except (browser_mod.BrowserError, seo_mod.SeoError) as e:
-            return "Could not open that page: %s" % e
+            return "ওই পেজ খোলা যায়নি: %s" % e
 
     def _seo(self, kw):
         if not kw:
@@ -1507,8 +1492,7 @@ class Brain:
                 lang,
                 "কোন সাইটের SEO দেখব? সাইটের নাম বা লিংক বলো (যেমন "
                 "calculatr.in)। কীওয়ার্ডের আইডিয়া চাইলে লিখো: seo <keyword>।",
-                "Which site should I check? Give me its name or link. For "
-                "keyword ideas, write: seo <keyword>.")
+                "কোন সাইট দেখব? নাম বা লিংক দাও। keyword আইডিয়া চাইলে লিখো: seo <keyword>")
         try:
             page, found = seo_mod.audit(url)
         except IOError as e:
@@ -1562,7 +1546,7 @@ class Brain:
             return out
         known = g.sites()
         if sub == "sites":
-            return ("Search Console properties:\n" +
+            return ("Search Console-এর property:\n" +
                     "\n".join("- " + s for s in known)) if known else \
                 bn_mod.sc_no_properties()
         if sub not in ("queries", "pages", "opportunities") or len(parts) < 2:
@@ -1589,8 +1573,7 @@ class Brain:
         ids = master.plan(text)
         spawned = master.step()["spawned"]
         master.close()
-        return ("On it. Planned %d task(s), %d worker(s) started. "
-                "Ask 'status' any time." % (len(ids), len(spawned)))
+        return ("লাগলাম। %d টা কাজ ভাগ করলাম, %d জন worker শুরু হয়েছে। যেকোনো সময় 'status' জিজ্ঞেস করো।" % (len(ids), len(spawned)))
 
     def _chat(self, sender, text):
         """Answer directly with the configured model chain. Keeps the

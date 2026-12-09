@@ -127,7 +127,7 @@ class ChromeFlowTest(unittest.TestCase):
     def test_login_then_post_with_approval(self):
         r, _ = self.runner(["yes"])
         text, shot = r.run("s", "login")
-        self.assertIn("Logged in", text)
+        self.assertIn("login হয়ে গেছে", text)
         text, shot = r.run("s", "post", "title=Hello there | body=Body text")
         self.assertIn("/p/1", text)
         self.assertTrue(os.path.getsize(shot) > 500)

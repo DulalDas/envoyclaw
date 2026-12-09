@@ -59,8 +59,8 @@ class DeployTest(unittest.TestCase):
             b, prov, _ = mk()
             fake_github(b)
             out = str(b.handle("o", text))
-            self.assertIn("PREVIEW only", out, text)
-            self.assertIn("Change id", out, text)
+            self.assertIn("শুধু PREVIEW", out, text)
+            self.assertIn("change id", out, text)
             self.assertNotIn("সেটআপ", out, text)
             self.assertNotIn("setup", out.lower(), text)
             self.assertEqual(prov.calls, [], text)
@@ -69,7 +69,7 @@ class DeployTest(unittest.TestCase):
         b, _, _ = mk()
         seen = fake_github(b)
         out = str(b.handle("o", "github e deploy koro"))
-        self.assertIn("PREVIEW only", out)
+        self.assertIn("শুধু PREVIEW", out)
         self.assertTrue(any("DulalDas/envoyclaw" in p for _, p in seen), seen)
 
     def test_missing_token_says_token_not_setup(self):

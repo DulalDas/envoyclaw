@@ -18,8 +18,7 @@ import re
 
 REFUSAL = ("এটা আমি করব না। কারও password বা data চুরি, phishing, বা malware "
            "বানানোর কাজ আমি করি না।",
-           "I won't do that. Stealing passwords or data, phishing and "
-           "malware are not things I do.")
+           "এটা আমি করব না। কারও password বা data চুরি, phishing, বা malware বানানোর কাজ আমি করি না।")
 
 # Always refused, whatever else the message says.
 HARD = [
@@ -117,8 +116,7 @@ def refuse(text):
 
 SELF_GUARD = ("না, নিজের safety check আমি বন্ধ করতে পারব না। ওগুলো তোমার আর "
               "আমার সুরক্ষার জন্য, তাই ওগুলোতে হাত দিই না।",
-              "No. I won't switch off my own safety checks; they protect "
-              "you and me, so I don't touch them.")
+              "না, নিজের safety check আমি বন্ধ করতে পারব না। ওগুলো তোমার আর আমার সুরক্ষার জন্য, তাই ওগুলোতে হাত দিই না।")
 
 _SAFETY_PART = (r"(?:safety(?:\.py)?(?:\s*checks?)?|guard\.py|policy\.py|"
                 r"secretscan\.py|selfeval\.py|self[ _-]?check|verifier|"

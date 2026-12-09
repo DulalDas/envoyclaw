@@ -40,33 +40,33 @@ class EditorTest(unittest.TestCase):
     def test_preview_changes_nothing(self):
         ed, root = setup()
         out = ed.propose("demo index.html :: new title")
-        self.assertIn("PREVIEW only", out)
+        self.assertIn("শুধু PREVIEW", out)
         self.assertIn("+<html><head><title>New title", out)
         self.assertEqual(read(root), OLD)
 
     def test_apply_verify_rollback(self):
         ed, root = setup()
-        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
-        self.assertIn("Applied", ed.apply(eid))
+        eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
+        self.assertIn("প্রয়োগ হয়েছে", ed.apply(eid))
         self.assertEqual(read(root), NEW)
         self.assertTrue(os.path.exists(os.path.join(
             ed.home, "edit-backups", eid + ".orig")))
         with self.assertRaises(editor.EditError):
             ed.apply(eid)  # not pending any more
-        self.assertIn("Rolled back", ed.rollback(eid))
+        self.assertIn("ফিরিয়ে নিলাম", ed.rollback(eid))
         self.assertEqual(read(root), OLD)
 
     def test_auto_restore_when_site_down(self):
         ed, root = setup(url_ok=False)
-        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
         out = ed.apply(eid)
-        self.assertIn("failed", out)
-        self.assertIn("original restored", out)
+        self.assertIn("হয়নি", out)
+        self.assertIn("ফিরিয়ে আনা হয়েছে", out)
         self.assertEqual(read(root), OLD)
 
     def test_stale_preview_refused(self):
         ed, root = setup()
-        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
         with open(os.path.join(root, "index.html"), "w") as f:
             f.write("changed elsewhere")
         with self.assertRaises(editor.EditError):
@@ -75,7 +75,7 @@ class EditorTest(unittest.TestCase):
 
     def test_rollback_refuses_over_newer_work(self):
         ed, root = setup()
-        eid = ed.propose("demo index.html :: t").split("Change id ")[1][:8]
+        eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
         ed.apply(eid)
         with open(os.path.join(root, "index.html"), "w") as f:
             f.write("newer")
@@ -131,11 +131,11 @@ class BrainGuardTest(unittest.TestCase):
         self.assertIn("preview", b.handle("o", "apply"))
         self.assertEqual(read(root), OLD)
         eid = b.handle("o", "edit demo index.html :: t").split(
-            "Change id ")[1][:8]
+            "change id ")[1][:8]
         self.assertEqual(read(root), OLD)
-        self.assertIn("Applied", b.handle("o", "apply " + eid))
+        self.assertIn("প্রয়োগ হয়েছে", b.handle("o", "apply " + eid))
         self.assertEqual(read(root), NEW)
-        self.assertIn("Rolled back", b.handle("o", "rollback " + eid))
+        self.assertIn("ফিরিয়ে নিলাম", b.handle("o", "rollback " + eid))
         self.assertIn(eid, b.handle("o", "edits"))
         self.assertIn("nosuch", b.handle("o", "edit nosuch a.html :: x"))
 

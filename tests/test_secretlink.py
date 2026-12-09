@@ -200,7 +200,7 @@ class HandlerTest(unittest.TestCase):
         t = self.new_token()
         code, html, _ = self.post(t, "gsk_live_9")
         self.assertEqual(code, 200)
-        self.assertIn("save hoyeche", html)
+        self.assertIn("সেভ হয়েছে", html)
         self.assertNotIn("gsk_live_9", html)
         self.assertIn('GROQ_API_KEY="gsk_live_9"', open(self.env).read())
         self.assertEqual(self.post(t, "other")[0], 404)
@@ -247,7 +247,7 @@ class HandlerTest(unittest.TestCase):
         t = self.new_token()
         code, html, _ = self.post(t, "a" * (sl.MAX_VALUE + 1))
         self.assertEqual(code, 400)
-        self.assertNotIn("save hoyeche", html)
+        self.assertNotIn("সেভ হয়েছে", html)
         self.assertFalse(os.path.exists(self.env))
 
     def test_write_failure_page_says_not_saved(self):
@@ -255,8 +255,8 @@ class HandlerTest(unittest.TestCase):
         t = self.new_token()
         code, html, _ = self.post(t, "gsk_zzz")
         self.assertEqual(code, 500)
-        self.assertIn("Save hoy ni", html)
-        self.assertNotIn("save hoyeche", html)
+        self.assertIn("সেভ হয়নি", html)
+        self.assertNotIn("সেভ হয়েছে", html)
         self.assertNotIn("gsk_zzz", html)
         self.assertEqual(self.notes, [])
 
@@ -281,7 +281,7 @@ class BrainTest(unittest.TestCase):
         self.assertFalse(cap.writes)
         self.assertIn("https://x.test/envoyclaw-secret/s/",
                       b.handle("cli", "secret GROQ_API_KEY"))
-        self.assertIn("jabe na", b.handle("cli", "secret PATH"))
+        self.assertIn("যাবে না", b.handle("cli", "secret PATH"))
 
     def test_router_knows_secret_tool(self):
         from envoyclaw.assistant import router

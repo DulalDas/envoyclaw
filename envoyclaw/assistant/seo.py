@@ -63,8 +63,7 @@ def keyword_ideas(seed, expand=("", " for", " vs", " best", " how to"),
                 seen.add(key)
                 out.append(s)
     if not out:
-        raise SeoError("no keyword suggestions available (%d lookups "
-                       "failed)" % errors)
+        raise SeoError("keyword সাজেশন পাওয়া যায়নি (%d টা খোঁজা ব্যর্থ)" % errors)
     return out[:limit]
 
 
@@ -171,38 +170,38 @@ def issues(page):
     out = []
     t, d = page["title"], page["description"]
     if not t:
-        out.append("No <title>.")
+        out.append("<title> নেই।")
     elif len(t) > 60:
-        out.append("Title is %d chars (about 60 or fewer shows fully)."
+        out.append("title %d অক্ষরের (60 বা কম হলে পুরোটা দেখায়)।"
                    % len(t))
     elif len(t) < 20:
-        out.append("Title is short (%d chars)." % len(t))
+        out.append("title খুব ছোট (%d অক্ষর)।" % len(t))
     if not d:
-        out.append("No meta description.")
+        out.append("meta description নেই।")
     elif len(d) > 160:
-        out.append("Meta description is %d chars (about 160 or fewer)."
+        out.append("meta description %d অক্ষরের (160 বা কম ভালো)।"
                    % len(d))
     elif len(d) < 70:
-        out.append("Meta description is short (%d chars)." % len(d))
+        out.append("meta description খুব ছোট (%d অক্ষর)।" % len(d))
     if not page["h1"]:
-        out.append("No H1.")
+        out.append("H1 নেই।")
     elif len(page["h1"]) > 1:
-        out.append("%d H1 tags (one is usual)." % len(page["h1"]))
+        out.append("%d টা H1 আছে (একটাই থাকা দরকার)।" % len(page["h1"]))
     if not page["canonical"]:
-        out.append("No canonical link.")
+        out.append("canonical link নেই।")
     if page["words"] < 300:
-        out.append("Thin content: %d words." % page["words"])
+        out.append("লেখা খুব কম: %d শব্দ।" % page["words"])
     if page["images_no_alt"]:
-        out.append("%d of %d images have no alt text."
+        out.append("%d টা ছবিতে alt text নেই (মোট %d)।"
                    % (page["images_no_alt"], page["images"]))
     if not page["viewport"]:
-        out.append("No mobile viewport meta tag.")
+        out.append("মোবাইলের viewport meta tag নেই।")
     if not page["jsonld"]:
-        out.append("No JSON-LD structured data.")
+        out.append("JSON-LD structured data নেই।")
     if "noindex" in page["robots"].lower():
-        out.append("robots meta says noindex: Google is told to skip this.")
+        out.append("robots meta-তে noindex আছে: Google-কে পেজটা বাদ দিতে বলা হয়েছে।")
     if not page["lang"]:
-        out.append("No lang attribute on <html>.")
+        out.append("<html>-এ lang attribute নেই।")
     return out
 
 
@@ -211,16 +210,16 @@ def _check_public(url):
     never be used to probe the server's own network."""
     u = urllib.parse.urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
-        raise SeoError("only http(s) URLs can be audited")
+        raise SeoError("শুধু http(s) URL দেখা যায়")
     try:
         infos = socket.getaddrinfo(u.hostname, None)
     except OSError as e:
-        raise SeoError("cannot resolve %s: %s" % (u.hostname, e))
+        raise SeoError("%s-এর ঠিকানা মিলছে না: %s" % (u.hostname, e))
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast):
-            raise SeoError("%s is not a public address" % u.hostname)
+            raise SeoError("%s কোনো পাবলিক ঠিকানা নয়" % u.hostname)
 
 
 def audit(url, fetch=None):
@@ -233,27 +232,27 @@ def audit(url, fetch=None):
     try:
         status, html = fetch(url)
     except (urllib.error.URLError, OSError) as e:
-        raise SeoError("could not fetch %s: %s" % (url, e))
+        raise SeoError("%s আনা যায়নি: %s" % (url, e))
     if status != 200:
-        raise SeoError("%s returned HTTP %s" % (url, status))
+        raise SeoError("%s HTTP %s ফিরিয়েছে" % (url, status))
     page = parse_page(html, url)
     return page, issues(page)
 
 
 def format_audit(page, found):
-    lines = ["SEO audit: %s" % page["url"],
-             "Title: %s" % (page["title"] or "-"),
-             "Description: %s" % (page["description"][:120] or "-"),
-             "H1: %s | H2s: %d | words: %d | links in/out: %d/%d"
+    lines = ["SEO অডিট: %s" % page["url"],
+             "শিরোনাম: %s" % (page["title"] or "-"),
+             "বর্ণনা: %s" % (page["description"][:120] or "-"),
+             "H1: %s | H2: %d | শব্দ: %d | লিংক in/out: %d/%d"
              % ("; ".join(page["h1"])[:80] or "-", page["h2_count"],
                 page["words"], page["internal_links"],
                 page["external_links"])]
     if found:
         lines.append("")
-        lines.append("Findings:")
+        lines.append("যা চোখে পড়ল:")
         lines += ["- " + f for f in found]
     else:
-        lines.append("\nNo basic on-page problems found.")
+        lines.append("\nপেজে বড় কোনো সমস্যা চোখে পড়েনি।")
     return "\n".join(lines)
 
 
@@ -283,23 +282,21 @@ def competitors(keyword, limit=5, fetch=None, searcher=None):
 
 
 def format_competitors(keyword, rows):
-    lines = ['Top results for "%s":' % keyword]
+    lines = ["\"%s\" এর টপ রেজাল্ট:" % keyword]
     ok = [r for r in rows if "words" in r]
     for r in rows:
         if "words" in r:
-            lines.append("%d. %s - %d words, %d H2, schema: %s\n   %s"
+            lines.append("%d. %s - %d শব্দ, %d H2, schema: %s\n   %s"
                          % (r["rank"], r["domain"], r["words"],
-                            r["h2_count"], "yes" if r["has_schema"]
-                            else "no", r["url"]))
+                            r["h2_count"], "আছে" if r["has_schema"]
+                            else "নেই", r["url"]))
         else:
-            lines.append("%d. %s - not profiled (%s)\n   %s"
+            lines.append("%d. %s - দেখা যায়নি (%s)\n   %s"
                          % (r["rank"], r["domain"], r.get("error", ""),
                             r["url"]))
     if ok:
         ws = sorted(r["words"] for r in ok)
         med = ws[len(ws) // 2] if len(ws) % 2 else (
             ws[len(ws) // 2 - 1] + ws[len(ws) // 2]) // 2
-        lines.append("\nMedian length of the profiled pages: %d words "
-                     "(%d of %d loaded; word counts include page chrome, "
-                     "so treat as rough)." % (med, len(ok), len(rows)))
+        lines.append("\nযে পেজগুলো দেখা গেছে তার মাঝারি দৈর্ঘ্য: %d শব্দ (%d/%d পেজ এসেছে; শব্দগণনায় পেজের বাড়তি অংশও ধরা আছে, তাই মোটামুটি ধরে নাও)।" % (med, len(ok), len(rows)))
     return "\n".join(lines)

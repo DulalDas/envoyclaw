@@ -97,7 +97,7 @@ def http_fetch(url, etag=None, modified=None):
             ctype = r.headers.get("Content-Type", "")
             if ctype and not re.match(r"(?i)(text/|application/(xhtml|xml))",
                                       ctype):
-                raise StudyError("not a text page")
+                raise StudyError("এটা টেক্সট পেজ নয়")
             raw = r.read(MAX_BYTES)
             return (r.status, raw.decode("utf-8", errors="replace"),
                     r.headers.get("ETag"), r.headers.get("Last-Modified"))
@@ -106,7 +106,7 @@ def http_fetch(url, etag=None, modified=None):
             return 304, "", etag, modified
         raise StudyError("HTTP %d" % e.code)
     except (urllib.error.URLError, OSError) as e:
-        raise StudyError("fetch failed: %s" % type(e).__name__)
+        raise StudyError("আনা যায়নি: %s" % type(e).__name__)
 
 
 def robots_allows(url, fetch_text=None):
@@ -177,7 +177,7 @@ class Study:
                      text.strip(), re.I)
         topic = re.sub(r"\s+", " ", m.group(1)).strip()[:80]
         if not topic:
-            return "Usage: study add <topic> [every N days]"
+            return "ব্যবহার: study add <topic> [every N days]"
         hours = DEFAULT_HOURS
         if m.group(2):
             hours = int(m.group(2)) * (24 if m.group(3).lower().startswith(
@@ -186,14 +186,13 @@ class Study:
         t = self.topics()
         key = slug(topic)
         if key not in t and len(t) >= MAX_TOPICS:
-            return "That is already %d topics; remove one first." % MAX_TOPICS
+            return "এখনই %d টা টপিক আছে; আগে একটা বাদ দাও।" % MAX_TOPICS
         rec = t.get(key, {"urls": [], "fails": 0})
         rec.update(topic=topic, hours=hours, paused=False)
         rec.setdefault("next", self.now())
         t[key] = rec
         _write(self.tfile, t)
-        return ("Okay, I will study '%s' every %s and keep short notes. "
-                "'study now %s' runs it straight away." % (
+        return ("'%s' নিয়ে %s পরপর পড়ব আর ছোট নোট রাখব। 'study now %s' দিলে এখনই শুরু হবে।" % (
                     topic, "%d days" % (hours // 24) if hours % 24 == 0
                     else "%d hours" % hours, topic))
 
@@ -205,32 +204,30 @@ class Study:
         for k, v in t.items():
             if name.lower() in v["topic"].lower():
                 return t, k
-        raise StudyError("I am not studying '%s'" % name)
+        raise StudyError("'%s' পড়া হচ্ছে না" % name)
 
     def remove(self, name):
         t, k = self._find(name)
         topic = t.pop(k)["topic"]
         _write(self.tfile, t)
-        return "Stopped studying '%s'. Notes stay in knowledge/ until you " \
-               "delete them." % topic
+        return "'%s' পড়া বন্ধ করলাম। নোটগুলো knowledge/ ফোল্ডারে থাকবে, তুমি না মুছলে যাবে না।" % topic
 
     def pin(self, arg):
         m = re.match(r"(.+?)\s+(https?://\S+)$", arg.strip())
         if not m:
-            return "Usage: study url <topic> <https://page>"
+            return "ব্যবহার: study url <topic> <https://page>"
         t, k = self._find(m.group(1))
         _check_public(m.group(2))
         if m.group(2) not in t[k]["urls"] and len(t[k]["urls"]) < 5:
             t[k]["urls"].append(m.group(2))
         _write(self.tfile, t)
-        return "Will read %s when studying '%s'." % (m.group(2),
+        return "'%s' পড়ার সময় %s-ও পড়ব।" % (m.group(2),
                                                      t[k]["topic"])
 
     def listing(self):
         t = self.topics()
         if not t:
-            return ("I am not studying anything yet. Say 'study koro: "
-                    "<topic>' and I will read up on it every week.")
+            return ("এখনও কিছু পড়া শুরু করিনি। 'study koro: <topic>' লিখলে সপ্তাহে একবার পড়তে থাকব।")
         out = ["Studying:"]
         for k, v in t.items():
             due = ("paused" if v.get("paused") else
@@ -247,7 +244,7 @@ class Study:
         t, k = self._find(name)
         p = self._notes_path(k)
         if not os.path.exists(p):
-            return "No notes on '%s' yet." % t[k]["topic"]
+            return "'%s' নিয়ে এখনও কোনো নোট নেই।" % t[k]["topic"]
         with open(p, encoding="utf-8") as f:
             return f.read()[:3500]
 
@@ -276,7 +273,7 @@ class Study:
         st = _read(self.sfile, {"urls": {}})
         notes_added, errors, seen_hosts = 0, [], set()
         if self.chain is None:
-            return "Study '%s' skipped: no model to write notes." % rec[
+            return "'%s' পড়া হলো না: নোট লেখার কোনো মডেল নেই।" % rec[
                 "topic"]
         urls = list(rec.get("urls", []))
         if len(urls) < PAGES_PER_RUN and self.search:
@@ -392,12 +389,10 @@ class Study:
             if sub in ("list", "status", ""):
                 return self.listing()
         except SeoError as e:
-            return "study could not run: %s" % e
+            return "study চলেনি: %s" % e
         except StudyError as e:
             return str(e)
-        return ("Usage: study add <topic> [every N days] | list | show "
-                "<topic> | now <topic> | url <topic> <page> | remove "
-                "<topic>")
+        return ("ব্যবহার: study add <topic> [every N days] | list | show <topic> | now <topic> | url <topic> <page> | remove <topic>")
 
 
 def relevant(home, text, limit=5):

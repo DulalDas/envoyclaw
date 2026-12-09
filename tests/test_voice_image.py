@@ -44,7 +44,7 @@ class VoiceImageTest(unittest.TestCase):
                          "rollback"):
                 media.transcribe = lambda cfg, d, m, s=said: s
                 out = b.handle_media("tg:1", "voice", b"x", "audio/ogg", "")
-                self.assertIn("must be typed", out)
+                self.assertIn("টাইপ করে দিতে হবে", out)
         finally:
             media.transcribe = orig
 
@@ -53,7 +53,7 @@ class VoiceImageTest(unittest.TestCase):
         orig = media.transcribe
         media.transcribe = lambda cfg, d, m: ""
         try:
-            self.assertIn("could not hear",
+            self.assertIn("শুনতে পাইনি",
                           b.handle_media("tg:1", "voice", b"x", "a", ""))
         finally:
             media.transcribe = orig

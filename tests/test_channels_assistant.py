@@ -76,7 +76,7 @@ class ReminderParseTest(unittest.TestCase):
         run_at, reason = parse_reminder("remind me whenever to y",
                                         now=self.NOW)
         self.assertIsNone(run_at)
-        self.assertIn("could not understand", reason)
+        self.assertIn("বুঝতে পারিনি", reason)
 
     def test_missing_note_refused(self):
         run_at, reason = parse_reminder("remind me in 5 minutes",
@@ -142,7 +142,7 @@ class BrainTest(unittest.TestCase):
     def test_reminder_via_brain(self):
         brain = Brain(self.home)
         out = brain.handle("o", "remind me in 30 minutes to drink water")
-        self.assertIn("Reminder set", out)
+        self.assertIn("মনে করিয়ে দেব", out)
         out = brain.handle("o", "jobs")
         self.assertIn("drink water", out)
 
@@ -156,7 +156,7 @@ class BrainTest(unittest.TestCase):
         from unittest import mock
         with mock.patch("envoyclaw.master.subprocess.Popen"):
             out = brain.handle("o", "clean up my downloads folder")
-        self.assertIn("Planned 1 task", out)
+        self.assertIn("কাজ ভাগ করলাম", out)
         out = brain.handle("o", "status")
         self.assertIn("pending 1", out)
 

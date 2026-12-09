@@ -142,11 +142,11 @@ class SelfBuildTest(unittest.TestCase):
         out = b.build("add a greeting", ed)
         eid = ed.pending_of_kind("build")[0]
         res = ed.apply(eid)
-        self.assertIn("Pushed", res)
-        self.assertIn("not confirmed the deploy", res)
+        self.assertIn("push হয়েছে", res)
+        self.assertIn("নিশ্চিত করতে পারিনি", res)
         self.assertEqual(len(origin_log(origin).splitlines()), 2)
         self.assertTrue(ed.can_rollback(eid))
-        self.assertIn("Reverted", ed.rollback(eid))
+        self.assertIn("ফেরানো হয়েছে", ed.rollback(eid))
         self.assertEqual(len(origin_log(origin).splitlines()), 3)
 
     def test_red_tests_get_fixed_by_the_model(self):
@@ -261,7 +261,7 @@ class SelfBuildTest(unittest.TestCase):
         git(other, "commit", "-qm", "clash")
         git(other, "push", "-q", "origin", "main")
         res = ed.apply(eid)
-        self.assertIn("failed", res)
+        self.assertIn("হয়নি", res)
         self.assertEqual(len(origin_log(origin).splitlines()), 2)
 
 
@@ -284,12 +284,12 @@ class BrainBuildTest(unittest.TestCase):
         self.assertTrue(str(sent[-1]).startswith("কাজের preview"))
         self.assertEqual(len(origin_log(origin).splitlines()), 1)
         out = str(b.handle("o", "yes"))
-        self.assertIn("Pushed", out)
+        self.assertIn("push হয়েছে", out)
         self.assertEqual(len(origin_log(origin).splitlines()), 2)
 
     def test_yes_without_pending_build_is_not_an_approval(self):
         b, sent, origin = self.make(Chain("hello"))
-        self.assertNotIn("Pushed", str(b.handle("o", "yes")))
+        self.assertNotIn("push হয়েছে", str(b.handle("o", "yes")))
 
     def test_voice_yes_cannot_approve(self):
         b, sent, origin = self.make(Chain(PICK, GOOD))
@@ -302,7 +302,7 @@ class BrainBuildTest(unittest.TestCase):
             out = str(b.handle_media("o", "voice", b"x", "audio/ogg", ""))
         finally:
             media_mod.transcribe = orig
-        self.assertIn("must be typed", out)
+        self.assertIn("টাইপ করে দিতে হবে", out)
         self.assertEqual(len(origin_log(origin).splitlines()), 1)
 
     def test_language_cannot_route_approval(self):
@@ -325,7 +325,7 @@ class MalformedOutputTest(unittest.TestCase):
     def test_garbage_recovers_on_retry(self):
         out, ch, ed, _ = self.run_case("sure! here you go, no json")
         self.assertTrue(out.startswith("কাজের preview"), out)
-        self.assertIn("prose, no JSON", ch.prompts[2])
+        self.assertIn("সাধারণ লেখা এসেছে", ch.prompts[2])
 
     def test_prose_wrapped_json_is_accepted(self):
         out, ch, ed, _ = self.run_case(
@@ -341,7 +341,7 @@ class MalformedOutputTest(unittest.TestCase):
     def test_truncated_json_recovers_on_retry(self):
         out, ch, ed, _ = self.run_case(GOOD[:len(GOOD) // 2])
         self.assertTrue(out.startswith("কাজের preview"), out)
-        self.assertIn("truncated JSON", ch.prompts[2])
+        self.assertIn("JSON অসম্পূর্ণ", ch.prompts[2])
         self.assertIn("shorter", ch.prompts[2])
 
     def test_bad_pick_reply_recovers(self):

@@ -137,7 +137,7 @@ class StudyTest(unittest.TestCase):
         st, home, *_ = make()
         st.chain = None
         st.add("python asyncio")
-        self.assertIn("no model", st.study("python asyncio"))
+        self.assertIn("কোনো মডেল নেই", st.study("python asyncio"))
         self.assertFalse(os.path.exists(os.path.join(home, "knowledge")))
 
     def test_injection_text_not_kept_as_notes(self):
@@ -177,10 +177,10 @@ class StudyTest(unittest.TestCase):
     def test_pin_listing_remove(self):
         st, *_ = make()
         st.add("python asyncio")
-        self.assertIn("Will read", st.pin("asyncio https://a.org/x"))
+        self.assertIn("পড়ার সময়", st.pin("asyncio https://a.org/x"))
         self.assertIn("python asyncio", st.listing())
-        self.assertIn("Stopped", st.remove("asyncio"))
-        self.assertIn("not studying", st.handle("show nothing"))
+        self.assertIn("বন্ধ করলাম", st.remove("asyncio"))
+        self.assertIn("পড়া হচ্ছে না", st.handle("show nothing"))
 
     def test_natural_language_intents(self):
         self.assertEqual(intents.match("study koro: python asyncio"),
@@ -193,7 +193,7 @@ class StudyTest(unittest.TestCase):
         save_config(home, {"default_mode": "chat"})
         b = Brain(home, chain=Chain())
         out = str(b.handle("o", "study add rust ownership every 3 days"))
-        self.assertIn("every 3 days", out)
+        self.assertIn("3 days পরপর", out)
         self.assertIn("rust ownership", str(b.handle("o", "study list")))
 
 
