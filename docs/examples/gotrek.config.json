@@ -1,0 +1,10 @@
+{
+  "cpanel_sites": {
+    "milesweb": {
+      "host": "brilliant.herosite.pro",
+      "port": 2083,
+      "user": "YOUR_CPANEL_USERNAME",
+      "token_env": "MILESWEB_CPANEL_TOKEN"
+    }
+  }
+}
