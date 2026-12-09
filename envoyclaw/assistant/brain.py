@@ -104,6 +104,8 @@ SELF_KNOWLEDGE = (
     " needs setup (a token or a login). Never answer by telling him to"
     " type a command.")
 
+BENGALI_ONLY = (" Answer ONLY in Bengali script, in Bangla letters. Do not answer in English, not even one sentence.")
+
 HISTORY_TURNS = 6
 
 from .reminders import REMIND_BN_WORD as REMIND_WORD, _LIST_WORDS
@@ -1103,12 +1105,12 @@ class Brain:
             "চালিয়ে ফল এনে দিই, screenshot, GitHub দেখা, reminder, আর নতুন feature "
             "বানাই। সার্ভার বা সাইটে কিছু বদলাতে হলে আগে preview দেখাই, তুমি "
             "'yes' বা 'apply' বললে তবেই হয়। শুধু লিখো, কমান্ড লাগে না।",
-            "I check your sites (up, speed, SEO), research keywords and "
-            "competitors, read Search Console, search the web, operate "
-            "sites in a browser, take screenshots, read GitHub, set "
-            "reminders, and build new features. Anything that changes a "
-            "server or site gets a preview first and only happens after "
-            "your yes or apply. Just write normally.")
+            "আমি তোমার সাইট (আপ, স্পিড, SEO) দেখি, কীওয়ার্ড আর প্রতিযোগী "
+            "খুঁজি, Search Console দেখি, ওয়েবে খুঁজি, সাইটে ফর্ম/বাটন "
+            "চালিয়ে ফল এনে দিই, screenshot, GitHub দেখা, reminder, আর নতুন "
+            "feature বানাই। সার্ভার বা সাইটে কিছু বদলাতে হলে আগে preview "
+            "দেখাই, তুমি 'yes' বা 'apply' বললে তবেই হয়। শুধু লিখো, কমান্ড "
+            "লাগে না।")
 
     def _backup_answer(self, lang):
         """Did a backup happen? Only a real record counts."""
@@ -1624,10 +1626,11 @@ class Brain:
             except ProviderError:
                 break
             reply = guard.sane_model_text(out)
-            if reply is not None and not converse.match_language(
-                    text, reply) and attempt == 0:
+            if reply is not None and guard.latin_prose(reply) \
+                    and attempt == 0:
+                # Bangla-always, enforced: ask once more, explicitly.
                 messages[0] = {"role": "system", "content": system
-                               + " Answer in English only."}
+                               + BENGALI_ONLY}
                 continue
             if reply is not None:
                 break
@@ -1639,6 +1642,9 @@ class Brain:
             reply = guard.say(lang, *guard.NOT_DONE)
         elif guard.invented_numbers(reply):
             reply = guard.say(lang, *guard.NOT_MEASURED)
+        if guard.latin_prose(reply):
+            # Still Latin after the retry: never send him English.
+            reply = bn_mod.ask_in_bengali()
         self._hist.add(sender, text, reply)
         self._recorded = True
         return reply

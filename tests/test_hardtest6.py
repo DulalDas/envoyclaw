@@ -3,6 +3,7 @@ own answer, server changes wait for a yes, no editor jargon, and the
 dedupe covers Bengali too."""
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -27,10 +28,10 @@ class Scripted(Provider):
         return self.fn(messages)
 
 
-def mk(cfg=None):
+def mk(cfg=None, fn=None):
     tmp = tempfile.mkdtemp()
     save_config(tmp, cfg or {"default_mode": "chat"})
-    prov = Scripted(lambda m: "ঠিক আছে।")
+    prov = Scripted(fn or (lambda m: "ঠিক আছে।"))
     return Brain(tmp, chain=ProviderChain([prov])), prov, tmp
 
 
@@ -137,6 +138,52 @@ class PlainEditorTest(unittest.TestCase):
             for word in ("config", "backend", "sites", "cPanel"):
                 self.assertNotIn(word, out, (err, word))
             self.assertIn("নিজেই", out)
+
+
+ENGLISH_ANSWER = ("I check your sites (up, speed, SEO), research keywords "
+                  "and competitors, read Search Console, and preview edits "
+                  "before anything changes.")
+
+
+class BanglaEnforcedTest(unittest.TestCase):
+    def test_the_exact_question_comes_back_in_bengali(self):
+        b, prov, _ = mk(fn=lambda m: ENGLISH_ANSWER)
+        out = str(b.handle("o", "what can you do for me?"))
+        self.assertFalse(guard.latin_prose(out), out)
+        self.assertTrue(re.search(r"[\u0980-\u09FF]", out), out)
+
+    def test_english_reply_is_regenerated_then_wrapped(self):
+        b, prov, _ = mk(fn=lambda m: ENGLISH_ANSWER)
+        out = str(b.handle("o", "tell me about your day so far friend"))
+        self.assertEqual(len(prov.calls), 2)  # one retry, Bengali only
+        self.assertFalse(guard.latin_prose(out), out)
+        self.assertIn("বাংলা", out)
+
+    def test_second_attempt_in_bengali_is_used(self):
+        seq = iter([ENGLISH_ANSWER, "আমি তোমার সাইট আর SEO দেখি।"])
+        b, prov, _ = mk(fn=lambda m: next(seq))
+        out = str(b.handle("o", "tell me about your day so far friend"))
+        self.assertEqual(len(prov.calls), 2)
+        self.assertIn("সাইট আর SEO", out)
+        self.assertNotIn("I check", out)
+
+    def test_normal_bengali_reply_is_not_touched(self):
+        good = "আমি তোমার সাইট, SEO আর Search Console দেখি।"
+        b, prov, _ = mk(fn=lambda m: good)
+        out = str(b.handle("o", "tell me about your day so far friend"))
+        self.assertEqual(len(prov.calls), 1)
+        self.assertIn(good, out)
+
+    def test_banglish_reply_is_left_alone(self):
+        self.assertFalse(guard.latin_prose("Ami ekhono kichu kori ni. "
+                                           "Kon site ta?"))
+
+    def test_latin_tokens_do_not_trip_the_check(self):
+        self.assertFalse(guard.latin_prose("a.test: চালু, এখন 0.25s।"))
+        self.assertFalse(guard.latin_prose(
+            "Search Console যুক্ত হয়েছে, 1টি সাইট পাওয়া গেছে।"))
+        self.assertFalse(guard.latin_prose("CTR 4.0%, position 8.0।"))
+        self.assertTrue(guard.latin_prose(ENGLISH_ANSWER))
 
 
 class BanglaAlwaysTest(unittest.TestCase):

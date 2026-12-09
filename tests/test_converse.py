@@ -32,9 +32,10 @@ class ConverseTest(unittest.TestCase):
             self.assertNotIn("Reply in English", hint)
             self.assertNotIn("in English letters", hint)
         self.assertIn("ONE short question", converse.language_hint("hi"))
-        self.assertIn("Kaj shuru", converse.progress_note(["audit"],
-                                                          "ami dekhbo"))
-        self.assertIn("On it", converse.progress_note(["audit"], "check"))
+        self.assertIn("কাজ শুরু", converse.progress_note(["audit"],
+                                                        "ami dekhbo"))
+        # Bangla-always: even an English message gets the Bengali note.
+        self.assertIn("কাজ শুরু", converse.progress_note(["audit"], "check"))
 
     def test_history_persists_and_caps(self):
         d = tempfile.mkdtemp()
@@ -116,7 +117,7 @@ class BrainConverseTest(unittest.TestCase):
         sent = []
         b.notifier = sent.append
         b.handle("o", "ami a.io audit korte chai")
-        self.assertTrue(any("ektu wait" in str(s) for s in sent), sent)
+        self.assertTrue(any("একটু অপেক্ষা" in str(s) for s in sent), sent)
 
     def test_secret_command_output_not_stored_in_history(self):
         home, p, b = mk(["x"])

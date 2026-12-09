@@ -35,6 +35,8 @@ import secrets
 import time
 import urllib.parse
 
+from . import bn
+
 from . import gsc as gsc_mod
 from . import secretlink
 
@@ -231,15 +233,12 @@ class GscConnect:
         try:
             secretlink.write_env_value(self.env_file, TOKEN_VAR, refresh)
         except secretlink.SecretError:
-            return False, ("Search Console কাজ করছে, কিন্তু token সার্ভারে "
-                           "save করা যায়নি (ফাইল লেখা যাচ্ছে না)। সেটআপ ঠিক "
-                           "করতে হবে, connected বলছি না।")
+            return False, bn.gsc_saved_but_not_confirmed()
         if self.on_connected:
             self.on_connected(g)
         if not sites:
-            return True, ("Search Console connected, কিন্তু এই Google "
-                          "account-এ কোনো site নেই।")
-        return True, "Search Console connected, %d sites." % len(sites)
+            return True, bn.gsc_connected_no_sites()
+        return True, bn.gsc_connected(len(sites))
 
     def _exchange(self, code):
         body = urllib.parse.urlencode({

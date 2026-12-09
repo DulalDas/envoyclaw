@@ -234,3 +234,56 @@ def restart_failed(svc, reason):
 
 def restart_cancelled(svc):
     return "ঠিক আছে, %s restart করিনি।" % svc
+
+
+# -- progress and GitHub lists -------------------------------------------------
+
+def progress(tools):
+    return "কাজ শুরু করেছি (%s), একটু অপেক্ষা করো।" % tools
+
+
+def repos_title():
+    return "রিপো:"
+
+
+def repo_line(name, private=False):
+    return "- %s%s" % (name, " (প্রাইভেট)" if private else "")
+
+
+def repo_issues_title(repo):
+    return "%s-এ খোলা issue:" % repo
+
+
+def repo_no_issues(repo):
+    return "%s-এ কোনো খোলা issue নেই।" % repo
+
+
+def repo_prs_title(repo):
+    return "%s-এ খোলা PR:" % repo
+
+
+def repo_no_prs(repo):
+    return "%s-এ কোনো খোলা PR নেই।" % repo
+
+
+def gsc_connected(sites):
+    return "Search Console যুক্ত হয়েছে, %dটি সাইট পাওয়া গেছে।" % sites
+
+
+def gsc_connected_no_sites():
+    return ("Search Console যুক্ত হয়েছে, কিন্তু এই Google অ্যাকাউন্টে কোনো "
+            "সাইট নেই।")
+
+
+def gsc_saved_but_not_confirmed():
+    return ("Search Console কাজ করছে, কিন্তু token সার্ভারে রাখা যায়নি (ফাইল "
+            "লেখা যাচ্ছে না)। সেটআপ ঠিক করতে হবে, তাই connected বলছি না।")
+
+
+def gsc_missing():
+    return "Search Console যুক্ত করা নেই।"
+
+
+def ask_in_bengali():
+    return ("উত্তরটা বাংলায় গুছিয়ে বলতে পারলাম না। একবার আবার জিজ্ঞেস করো, "
+            "আমি বাংলাতেই উত্তর দেব।")

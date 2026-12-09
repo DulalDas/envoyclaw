@@ -96,25 +96,24 @@ class Github:
     # reads
     def repos(self):
         data = self.http("GET", "/user/repos?per_page=30&sort=pushed")
-        return "Repos:\n" + "\n".join(
-            "- %s%s" % (r["full_name"], " (private)" if r.get("private")
-                        else "") for r in data)
+        return bn.repos_title() + "\n" + "\n".join(
+            bn.repo_line(r["full_name"], r.get("private")) for r in data)
 
     def issues(self, name):
         r = self.repo(name)
         data = [i for i in self.http(
             "GET", "/repos/%s/issues?state=open&per_page=15" % r)
             if "pull_request" not in i]
-        return ("Open issues in %s:\n" % r + "\n".join(
+        return (bn.repo_issues_title(r) + "\n" + "\n".join(
             "#%d %s" % (i["number"], i["title"][:80]) for i in data)
-            if data else "No open issues in %s." % r)
+            if data else bn.repo_no_issues(r))
 
     def prs(self, name):
         r = self.repo(name)
         data = self.http("GET", "/repos/%s/pulls?state=open&per_page=15" % r)
-        return ("Open PRs in %s:\n" % r + "\n".join(
+        return (bn.repo_prs_title(r) + "\n" + "\n".join(
             "#%d %s" % (p["number"], p["title"][:80]) for p in data)
-            if data else "No open PRs in %s." % r)
+            if data else bn.repo_no_prs(r))
 
     def commits(self, name, n=5):
         """The last few commits, short sha and first line, in Bengali."""

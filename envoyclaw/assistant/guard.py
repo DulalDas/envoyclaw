@@ -270,6 +270,8 @@ def friendly_error(err, lang="banglish", what=""):
                  r"could not (fetch|load|open)|returned http|timed? ?out|connection", low):
         return say(lang, "সাইটটা খুলতে পারিনি। ঠিকানাটা ঠিক আছে কিনা দেখো, তারপর আবার বলো।",
                    "I couldn't open that site. Check the address and try again.")
+    if "যুক্ত করা নেই" in e and "search console" in low:
+        return e
     if "envoyclaw_github_token" in low or "github is not connected" in low:
         return say(lang, "GitHub token নেই, তাই GitHub-এ কিছু করতে পারছি না। "
                    "token দিলেই deploy করতে পারব।",
@@ -326,6 +328,51 @@ def _why(low):
     return "অজানা সমস্যা", "an unknown problem"
 
 
+# Bangla-always is enforced, not just asked for: a reply that is mostly
+# Latin prose is regenerated once, then replaced with a Bengali line.
+_TOK_OK = re.compile(
+    r"(?i)\b(search console|ssl|ist|ctr|position|error|gh|vps|cpanel|gsc|"
+    r"seo|api|json|html|css|php|nginx|ubuntu|groq|openai|google|telegram|"
+    r"envoyclaw)\b|https?://\S+|\b[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,10}"
+    r"\b|\b[a-z_]+\.[a-z]{2,4}\b")
+
+
+BANGLISH = re.compile(
+    r"(?i)\b(ami|tumi|apni|kore|korechi|korbo|koro|kor|ache|achhe|"
+    r"hoyeche|hoyechhe|keno|ki|kemon|hobe|holo|dao|dio|dekho|dekhao|"
+    r"thik|na|nah|bhai|ekta|ektu|khub|bhalo|valo|kotha|kaj|din|kal|"
+    r"ajke|pore|por|ni|chilo|jay)\b")
+ENGLISH = re.compile(
+    r"(?i)\b(the|is|are|you|your|and|for|with|this|that|can|will|would|"
+    r"should|have|has|not|from|about|what|which|there|they|we|i|my|me|it|"
+    r"of|to|in|on|do|does|just|anything|everything|before|after)\b")
+
+
+def latin_prose(text):
+    """True when a reply is written in Latin prose rather than Bengali.
+
+    Hostnames, product names and numbers are stripped first, so a Bengali
+    reply that carries "Search Console", a domain or a CTR figure is not
+    touched.
+    """
+    t = _TOK_OK.sub(" ", text or "")
+    t = re.sub(r"\d+", " ", t)
+    latin = len(re.findall(r"[A-Za-z]", t))
+    bengali = len(re.findall(r"[\u0980-\u09FF]", t))
+    if latin < 12 or latin <= 2 * bengali:
+        return False
+    # Banglish is his language too: English function words decide, so a
+    # Roman Bangla reply is left alone.
+    return len(ENGLISH.findall(t)) > len(BANGLISH.findall(t))
+
+
+def not_bengali(text):
+    """A reply with no Bengali script at all: English or Roman Bangla."""
+    t = _TOK_OK.sub(" ", text or "")
+    return (not re.search(r"[\u0980-\u09FF]", t)
+            and len(re.findall(r"[A-Za-z]", t)) >= 12)
+
+
 MODEL_DOWN = ("এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",
               "I can't answer right now. Please try again in a bit.")
 
@@ -362,10 +409,11 @@ CHAT_NO_TOOLS = (
     " In this reply NO tool has run, so never claim you did, ran, started,"
     " deleted, cleared, restarted or fixed anything.")
 
-NOT_DONE = ("কিছু চালানো বা বদলানো হয়নি। কী করতে চাও একটু পরিষ্কার করে বলো, "
-            "দরকার হলে আগে preview দেখাব।",
-            "Nothing was run or changed. Tell me exactly what you want, "
-            "and I'll show a preview first if it changes anything.")
+# Both slots Bengali: he reads Bengali, so an English question must not
+# switch this fixed line into English.
+_NOT_DONE_BN = ("কিছু চালানো বা বদলানো হয়নি। কী করতে চাও একটু পরিষ্কার করে "
+                "বলো, দরকার হলে আগে preview দেখাব।")
+NOT_DONE = (_NOT_DONE_BN, _NOT_DONE_BN)
 NOT_MEASURED = ("এটা আমি এখনো মাপিনি, তাই সংখ্যা বলতে পারছি না। বললে এখনই মেপে দেখাব।",
                 "I haven't measured that yet, so I can't give a number. "
                 "Say the word and I'll measure it now.")

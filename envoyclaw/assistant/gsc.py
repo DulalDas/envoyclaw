@@ -67,8 +67,7 @@ class Gsc:
         if self._token:
             return self._token
         if not configured(self.env):
-            raise GscError("Search Console is not connected yet "
-                           "(see docs/search-console-setup.md)")
+            raise GscError(bn.gsc_missing())
         body = urllib.parse.urlencode({
             "client_id": self.env["ENVOYCLAW_GSC_CLIENT_ID"],
             "client_secret": self.env["ENVOYCLAW_GSC_CLIENT_SECRET"],

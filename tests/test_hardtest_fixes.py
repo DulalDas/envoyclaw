@@ -57,10 +57,12 @@ class FalseSuccessTest(unittest.TestCase):
             self.assertNotIn(claim, out)
             self.assertIn("চালানো বা বদলানো হয়নি", out)
 
-    def test_english_question_gets_english_refusal(self):
+    def test_english_question_still_gets_a_bengali_refusal(self):
+        # Bangla-always: the fixed line must not switch to English.
         b, _, _ = mk(lambda m: "I've restarted the server")
         out = str(b.handle("o", "Can you please restart the web server now"))
-        self.assertIn("Nothing was run or changed", out)
+        self.assertIn("চালানো বা বদলানো হয়নি", out)
+        self.assertNotIn("Nothing was run", out)
 
     def test_honest_reply_passes(self):
         b, _, _ = mk(lambda m: "Ami ekhono kichu kori ni. Kon site?")
@@ -236,10 +238,12 @@ class HelpRoutingTest(unittest.TestCase):
             self.assertNotIn("- research <topic>", out)
         self.assertEqual(p.calls, [])
 
-    def test_summarize_what_you_can_do_is_english(self):
+    def test_summarize_what_you_can_do_is_bengali(self):
+        # Bangla-always: even an English question gets the Bengali summary.
         b, p, _ = mk(lambda m: "x")
         out = str(b.handle("o", "summarize what you can do"))
-        self.assertIn("I check your sites", out)
+        self.assertIn("আমি তোমার সাইট", out)
+        self.assertNotIn("I check your sites", out)
         self.assertNotIn("Sites I know", out)
 
     def test_backup_all_is_confirm_first(self):
@@ -408,12 +412,14 @@ class AddressTest(unittest.TestCase):
             self.assertNotIn(bad, out)
         self.assertIn("Tumi", out)
 
-    def test_english_question_gets_english_reply(self):
+    def test_roman_bangla_reply_is_kept(self):
+        # Roman Bangla is his own language: the check leaves it alone.
         seq = iter(["Ami thik achi bhai, tumi kemon acho", "I am fine."])
         b, p, _ = mk(lambda m: next(seq))
         out = str(b.handle("o", "How are you doing today my friend"))
-        self.assertEqual(out, "I am fine.")
-        self.assertIn("Answer in English only", p.calls[-1][0]["content"])
+        self.assertEqual(out, "Ami thik achi bhai, tumi kemon acho")
+        self.assertIn("Bengali script", p.calls[-1][0]["content"])
+        self.assertNotIn("Answer in English only", p.calls[-1][0]["content"])
 
     def test_banglish_not_forced_english(self):
         b, _, _ = mk(lambda m: "Ami thik achi bhai, tumi kemon acho")

@@ -283,10 +283,9 @@ def language_hint(text):
 
 
 def progress_note(tools, text):
-    names = ", ".join(sorted(set(tools)))
-    if language(text) in ("bangla", "banglish"):
-        return "Kaj shuru korechi (%s), ektu wait koro." % names
-    return "On it (%s), one moment." % names
+    """Always Bengali script: this is a reply he reads."""
+    from . import bn
+    return bn.progress(", ".join(sorted(set(tools))))
 
 
 class HistoryStore:

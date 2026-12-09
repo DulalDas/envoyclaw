@@ -105,8 +105,8 @@ class ExchangeTest(unittest.TestCase):
         c, g, envfile, got = make()
         q, _ = state_of(c.start("o"))
         out = c.handle_redirect("o", "ei je: " + redirect(q["state"][0]))
-        self.assertIn("connected", out)
-        self.assertIn("1 sites", out)
+        self.assertIn("যুক্ত হয়েছে", out)
+        self.assertIn("1টি সাইট", out)
         for secret in (CODE, REFRESH, "csecret"):
             self.assertNotIn(secret, out)
         text = open(envfile).read()
@@ -131,7 +131,7 @@ class ExchangeTest(unittest.TestCase):
         c, _, _, _ = make()
         q, _ = state_of(c.start("o"))
         text = redirect(q["state"][0])
-        self.assertIn("connected", c.handle_redirect("o", text))
+        self.assertIn("যুক্ত হয়েছে", c.handle_redirect("o", text))
         self.assertIn("সময় শেষ", c.handle_redirect("o", text))
 
     def test_expires_in_10_minutes(self):
@@ -150,7 +150,7 @@ class ExchangeTest(unittest.TestCase):
         c.now = lambda: t[0]
         q, _ = state_of(c.start("o"))
         t[0] += 599
-        self.assertIn("connected", c.handle_redirect(
+        self.assertIn("যুক্ত হয়েছে", c.handle_redirect(
             "o", redirect(q["state"][0])))
 
     def test_owner_chat_only(self):
@@ -215,14 +215,14 @@ class ExchangeTest(unittest.TestCase):
     def test_no_sites_says_so(self):
         c, _, _, _ = make(Google(sites=()))
         q, _ = state_of(c.start("o"))
-        self.assertIn("কোনো site নেই", c.handle_redirect(
+        self.assertIn("কোনো সাইট নেই", c.handle_redirect(
             "o", redirect(q["state"][0])))
 
     def test_localhost_form_and_extra_text(self):
         c, _, _, _ = make()
         q, _ = state_of(c.start("o"))
         text = redirect(q["state"][0], base="http://localhost:8765")
-        self.assertIn("connected", c.handle_redirect(
+        self.assertIn("যুক্ত হয়েছে", c.handle_redirect(
             "o", "paste kortechi\n" + text + "\nthik ache?"))
 
 
@@ -315,7 +315,7 @@ class BrainFlowTest(unittest.TestCase):
         self.assertEqual(p.prompts, [])  # no model involved
         q, _ = state_of(out)
         out = str(b.handle("tg:1", redirect(q["state"][0])))
-        self.assertIn("connected", out)
+        self.assertIn("যুক্ত হয়েছে", out)
         self.assertEqual(p.prompts, [])
         self.assertNotIn(CODE, out)
         # works immediately, no restart
@@ -430,8 +430,9 @@ class WebCallbackTest(unittest.TestCase):
         ok, html = c.handle_callback({"state": [q["state"][0]],
                                       "code": [CODE]})
         self.assertTrue(ok)
-        self.assertIn("connected", html)
-        self.assertEqual(msgs, ["Search Console connected, 1 sites."])
+        self.assertIn("যুক্ত হয়েছে", html)
+        self.assertEqual(msgs, ["Search Console যুক্ত হয়েছে, 1টি সাইট "
+                                "পাওয়া গেছে।"])
         for secret in (CODE, REFRESH, "csecret"):
             self.assertNotIn(secret, html)
             self.assertNotIn(secret, msgs[0])
@@ -522,7 +523,7 @@ class WebCallbackTest(unittest.TestCase):
                 body = r.read().decode()
                 self.assertEqual(r.status, 200)
                 self.assertEqual(r.headers["Cache-Control"], "no-store")
-                self.assertIn("connected", body)
+                self.assertIn("যুক্ত হয়েছে", body)
                 self.assertNotIn(CODE, body)
             with urllib.request.urlopen(url, timeout=5) as r:  # single use
                 self.assertEqual(r.status, 400)
