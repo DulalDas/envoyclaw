@@ -46,6 +46,7 @@ from . import seo as seo_mod
 from . import webagent as webagent_mod
 from . import flows as flows_mod
 from .captcha import Handoff
+from . import hostadmin as hostadmin_mod
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -143,6 +144,17 @@ class Brain:
             "k=v] | schedule daily HH:MM :: run <site> <flow>: login, "
             "signup, forms, posts, profiles (captchas are handed to you)",
             self._flow))
+        self._admin_pending = hostadmin_mod.Pending()
+        self.registry.register(Capability(
+            "vps", "vps <host> health|status|logs|cron|disk|backup|run; "
+            "changes need 'vps confirm <id>'",
+            lambda a: hostadmin_mod.Vps(
+                self.home, self._cfg, self._admin_pending).handle(a)))
+        self.registry.register(Capability(
+            "cpanel", "cpanel <site> <Module> <function> [k=v]; backup "
+            "<site>; changes need 'cpanel confirm <id>'",
+            lambda a: hostadmin_mod.Cpanel(
+                self.home, self._cfg, self._admin_pending).handle(a)))
         self.registry.register(Capability(
             "gh", "gh repos|issues|prs|ci <repo>; gh issue <repo> :: "
             "title | body (preview, then apply)",
@@ -418,6 +430,7 @@ class Brain:
                 return cap.handler(arg)
             except (seo_mod.SeoError, gsc_mod.GscError,
                     editor_mod.EditError, browser_mod.BrowserError,
+                    hostadmin_mod.AdminError,
                     github_mod.GithubError, media_mod.MediaError) as e:
                 return "%s could not run: %s" % (cap.name, e)
 
