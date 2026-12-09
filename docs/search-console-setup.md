@@ -12,8 +12,13 @@ not connected. Do this once (about 10 minutes):
    "Testing", Google expires the token after 7 days and the briefing
    quietly loses its search data. Unverified is fine for your own
    account: on the consent page choose Advanced > continue.
-3. Credentials > Create credentials > OAuth client ID > "Desktop app".
-   Copy the client id and secret.
+3. Credentials > Create credentials > OAuth client ID > "Web application".
+   Under "Authorized redirect URIs" add
+   `https://loadbro.net/envoyclaw-secret/gsc/callback` (the nginx path in
+   front of the secrets listener; change it in config `gsc.callback_url`
+   if your domain differs). Copy the client id and secret. A "Desktop
+   app" client still works, but then the phone has to paste an address
+   back into the chat (see the fallback below).
 4. Phone only? Run from the server in two steps instead:
    `python3 scripts/gsc_token.py url CLIENT_ID` prints a link; open it on
    the phone, sign in, and when the page fails to load (expected) copy
@@ -35,16 +40,33 @@ appear as `sc-domain:example.com`. The code only calls the sites list
 and the searchAnalytics query; it cannot change sitemaps or properties.
 Data lags about 2 days, which the queries already allow for.
 
-## Connect from the chat (no server shell)
-Once the OAuth client exists (steps 1-3 above, client type "Desktop app",
-app published "In production", Search Console API enabled), put the client
-id and secret on the server with the secrets link ("secret
-ENVOYCLAW_GSC_CLIENT_ID", "secret ENVOYCLAW_GSC_CLIENT_SECRET"), restart,
-then in Telegram say "search console connect koro". The bot sends a Google
-link; open it on the phone, sign in, Allow. The next page will not load:
-copy its address and paste it into the chat. The bot deletes your message
-(when Telegram allows), exchanges the code, checks Search Console with a
-real call, saves the refresh token to the 600 secrets file and says
-"connected" only after both worked. Redirect default is
-`http://127.0.0.1:8765` (config `gsc.redirect_uri` to change); a Desktop
-client accepts any loopback port.
+## Connect from the chat (no server shell, nothing to paste)
+Once the OAuth client exists (steps 1-3, Web application, app published
+"In production", Search Console API enabled), put the client id and secret
+on the server with the secrets link ("secret ENVOYCLAW_GSC_CLIENT_ID",
+"secret ENVOYCLAW_GSC_CLIENT_SECRET"), restart, then in Telegram say
+"search console connect koro".
+
+The bot replies with a Google consent link. Open it on the phone, sign in
+and tap Allow. Google then redirects to
+`https://loadbro.net/envoyclaw-secret/gsc/callback`, which nginx passes to
+the secrets listener on 127.0.0.1:8766. The server exchanges the code at
+once, checks Search Console with a real call, writes the refresh token to
+the 600 secrets file, shows a small Bengali page ("connected" or why not)
+and messages the chat "Search Console connected, N sites". No address to
+copy, no message to delete.
+
+Safety details: the state is random, kept only as sha256, valid 10 minutes,
+single use and bound to the chat that asked; it is compared in constant
+time. The code and the token are never logged, echoed or put in a page.
+Pages are sent with `Cache-Control: no-store` and `Referrer-Policy:
+no-referrer`.
+
+### Desktop-client fallback (paste path)
+If the OAuth client is a "Desktop app" (config `gsc.client_type:
+"desktop"`), there is no HTTPS redirect: Google sends the phone to
+`http://127.0.0.1:8765` (config `gsc.redirect_uri`), which does not load.
+Copy that whole address and paste it into the chat. The bot deletes your
+message when Telegram allows, exchanges the code and verifies it exactly as
+above. The same paste is refused with a one-line "not needed" reply when a
+Web application client is configured.

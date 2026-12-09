@@ -51,14 +51,20 @@ class Google:
                           "impressions": 100, "ctr": 0.05, "position": 7.2}]}
 
 
-def make(google=None, env=None):
+DESKTOP_CFG = {"gsc": {"client_type": "desktop"}}
+WEB_CFG = {"gsc": {"client_type": "web",
+                   "callback_url": gc.DEFAULT_CALLBACK}}
+
+
+def make(google=None, env=None, cfg=None, notify=None):
     d = tempfile.mkdtemp()
     envfile = os.path.join(d, "secrets.env")
     google = google or Google()
     got = []
-    c = gc.GscConnect({}, env=dict(ENV) if env is None else env,
+    c = gc.GscConnect(cfg or DESKTOP_CFG,
+                      env=dict(ENV) if env is None else env,
                       http=google, env_file=envfile,
-                      on_connected=got.append)
+                      on_connected=got.append, notify=notify)
     return c, google, envfile, got
 
 
@@ -100,7 +106,7 @@ class ExchangeTest(unittest.TestCase):
         q, _ = state_of(c.start("o"))
         out = c.handle_redirect("o", "ei je: " + redirect(q["state"][0]))
         self.assertIn("connected", out)
-        self.assertIn("1 টা site", out)
+        self.assertIn("1 sites", out)
         for secret in (CODE, REFRESH, "csecret"):
             self.assertNotIn(secret, out)
         text = open(envfile).read()
@@ -284,10 +290,11 @@ class Prov(Provider):
         return "ok bhai"
 
 
-def brain(google=None, env=None):
+def brain(google=None, env=None, gsc_cfg=None):
     tmp = tempfile.mkdtemp()
     save_config(tmp, {"default_mode": "chat", "site_hints": {
         "calculatr": "https://calculatr.in"},
+        "gsc": gsc_cfg or {"client_type": "desktop"},
         "secrets": {"env_file": os.path.join(tmp, "s.env")}})
     p = Prov()
     b = Brain(tmp, chain=ProviderChain([p]))
@@ -296,6 +303,7 @@ def brain(google=None, env=None):
         b._cfg, env=dict(ENV) if env is None else env, http=google,
         env_file=os.path.join(tmp, "s.env"),
         on_connected=lambda g: setattr(b, "gsc", g))
+    b.secrets.gsc_callback = b.gscconnect.handle_callback
     return b, p, tmp, google
 
 
@@ -388,6 +396,154 @@ class SecretlinkAllowTest(unittest.TestCase):
         from envoyclaw.assistant import secretlink
         self.assertIn("ENVOYCLAW_GSC_CLIENT_ID",
                       secretlink.allowed_names({}))
+
+
+class WebCallbackTest(unittest.TestCase):
+    """The normal path: a Web application client, no pasting."""
+
+    def web(self, google=None, notify=None):
+        msgs = [] if notify is None else notify
+        c, g, envfile, got = make(google=google, cfg=WEB_CFG,
+                                  notify=msgs.append)
+        return c, g, envfile, got, msgs
+
+    def test_consent_url_points_at_the_https_callback(self):
+        c, _, _, _, _ = self.web()
+        reply = c.start("tg:1")
+        q, url = state_of(reply)
+        self.assertEqual(q["redirect_uri"], [gc.DEFAULT_CALLBACK])
+        self.assertIn("paste করার দরকার নেই", reply)
+        self.assertNotIn("csecret", reply)
+
+    def test_state_is_kept_only_as_sha256(self):
+        import hashlib
+        c, _, _, _, _ = self.web()
+        q, _ = state_of(c.start("tg:1"))
+        state = q["state"][0]
+        self.assertNotIn(state, c._pending)
+        self.assertIn(hashlib.sha256(state.encode()).hexdigest(),
+                      c._pending)
+
+    def test_callback_connects_and_messages_him(self):
+        c, g, envfile, got, msgs = self.web()
+        q, _ = state_of(c.start("tg:1"))
+        ok, html = c.handle_callback({"state": [q["state"][0]],
+                                      "code": [CODE]})
+        self.assertTrue(ok)
+        self.assertIn("connected", html)
+        self.assertEqual(msgs, ["Search Console connected, 1 sites."])
+        for secret in (CODE, REFRESH, "csecret"):
+            self.assertNotIn(secret, html)
+            self.assertNotIn(secret, msgs[0])
+        self.assertIn('ENVOYCLAW_GSC_REFRESH_TOKEN="%s"' % REFRESH,
+                      open(envfile).read())
+        self.assertEqual(stat.S_IMODE(os.stat(envfile).st_mode), 0o600)
+        self.assertEqual(len(got), 1)
+        ex = [d for u, d in g.calls if u == gsc_mod.TOKEN_URL][0]
+        form = urllib.parse.parse_qs(ex.decode())
+        self.assertEqual(form["redirect_uri"], [gc.DEFAULT_CALLBACK])
+
+    def test_callback_is_single_use(self):
+        c, g, _, _, msgs = self.web()
+        q, _ = state_of(c.start("tg:1"))
+        args = {"state": [q["state"][0]], "code": [CODE]}
+        self.assertTrue(c.handle_callback(args)[0])
+        ok, html = c.handle_callback(args)
+        self.assertFalse(ok)
+        self.assertIn("ব্যবহার হয়ে গেছে", html)
+        self.assertEqual(len(msgs), 1)
+
+    def test_expired_state_does_nothing(self):
+        c, g, envfile, _, msgs = self.web()
+        t = [1000.0]
+        c.now = lambda: t[0]
+        q, _ = state_of(c.start("tg:1"))
+        t[0] += 601
+        ok, _ = c.handle_callback({"state": [q["state"][0]],
+                                   "code": [CODE]})
+        self.assertFalse(ok)
+        self.assertFalse(os.path.exists(envfile))
+        self.assertEqual(g.calls, [])
+        self.assertEqual(msgs, [])
+
+    def test_forged_state_never_reaches_google(self):
+        c, g, envfile, _, msgs = self.web()
+        c.start("tg:1")
+        ok, _ = c.handle_callback({"state": ["forged"], "code": [CODE]})
+        self.assertFalse(ok)
+        self.assertEqual(g.calls, [])
+        self.assertFalse(os.path.exists(envfile))
+        self.assertEqual(msgs, [])
+
+    def test_user_denied(self):
+        c, g, _, _, msgs = self.web()
+        q, _ = state_of(c.start("tg:1"))
+        ok, html = c.handle_callback({"state": [q["state"][0]],
+                                      "error": ["access_denied"]})
+        self.assertFalse(ok)
+        self.assertIn("Allow দেওয়া হয়নি", html)
+        self.assertEqual(g.calls, [])
+        self.assertEqual(msgs, [])
+
+    def test_verify_failure_saves_nothing_and_says_so(self):
+        c, _, envfile, got, msgs = self.web(Google(api_ok=False))
+        q, _ = state_of(c.start("tg:1"))
+        ok, html = c.handle_callback({"state": [q["state"][0]],
+                                      "code": [CODE]})
+        self.assertFalse(ok)
+        self.assertIn("কিছু save করিনি", html)
+        self.assertFalse(os.path.exists(envfile))
+        self.assertEqual(got, [])
+        self.assertIn("কিছু save করিনি", msgs[0])
+
+    def test_paste_is_not_needed_with_a_web_client(self):
+        c, g, _, _, _ = self.web()
+        out = c.handle_redirect("tg:1", redirect("x"))
+        self.assertIn("paste করার দরকার নেই", out)
+        self.assertEqual(g.calls, [])
+
+    def test_listener_serves_the_callback_with_no_store(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        from envoyclaw.assistant import secretlink
+        c, _, envfile, _, _ = self.web()
+        links = secretlink.SecretLinks(
+            {"secrets": {"env_file": envfile}}, env_file=envfile)
+        links.gsc_callback = c.handle_callback
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), links.make_handler())
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            import urllib.request
+            q, _ = state_of(c.start("tg:1"))
+            url = ("http://127.0.0.1:%d/gsc/callback?state=%s&code=%s"
+                   % (port, q["state"][0], urllib.parse.quote(CODE, safe="")))
+            with urllib.request.urlopen(url, timeout=5) as r:
+                body = r.read().decode()
+                self.assertEqual(r.status, 200)
+                self.assertEqual(r.headers["Cache-Control"], "no-store")
+                self.assertIn("connected", body)
+                self.assertNotIn(CODE, body)
+            with urllib.request.urlopen(url, timeout=5) as r:  # single use
+                self.assertEqual(r.status, 400)
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 400)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_brain_wires_the_callback(self):
+        b, p, tmp, g = brain(gsc_cfg={"client_type": "web"})
+        self.assertTrue(callable(b.secrets.gsc_callback))
+        out = str(b.handle("tg:1", "search console connect koro"))
+        q, _ = state_of(out)
+        self.assertEqual(q["redirect_uri"], [gc.DEFAULT_CALLBACK])
+        ok, html = b.secrets.gsc_callback({"state": [q["state"][0]],
+                                           "code": [CODE]})
+        self.assertTrue(ok)
+        self.assertEqual(p.prompts, [])
+        self.assertIn("emi calculator", str(b.handle(
+            "tg:1", "gsc queries calculatr")))
 
 
 if __name__ == "__main__":

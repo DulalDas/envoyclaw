@@ -169,7 +169,8 @@ class Brain:
         self.handoff = Handoff(self._notify)
         self.gsc = None  # tests inject a fake; default builds from env
         self.gscconnect = gscconnect_mod.GscConnect(
-            self._cfg, on_connected=lambda g: setattr(self, "gsc", g))
+            self._cfg, on_connected=lambda g: setattr(self, "gsc", g),
+            notify=lambda t: self._notify(t))
         self.registry = Registry()
         for name, summary, fn in (
                 ("seo", "keyword ideas + who ranks + content brief",
@@ -242,6 +243,8 @@ class Brain:
         from . import secretlink as secretlink_mod
         self.secrets = secretlink_mod.SecretLinks(
             self._cfg, notify=lambda t: self._notify(t))
+        # Google's OAuth redirect lands on the same listener.
+        self.secrets.gsc_callback = self.gscconnect.handle_callback
         self.registry.register(Capability(
             "secret", "secret <VAR_NAME>: one-time HTTPS link to give me an "
             "API key or token without typing it in chat",

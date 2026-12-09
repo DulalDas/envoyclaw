@@ -130,6 +130,7 @@ class SecretLinks:
         self.notify = notify or (lambda text: None)
         self.now = now or time.time
         self._tokens = {}  # sha256(token) -> {name, expires, tries}
+        self.gsc_callback = None  # fn(query) -> (ok, html), set by the brain
         self._lock = threading.Lock()
 
     # -- owner side -----------------------------------------------------
@@ -250,6 +251,19 @@ class SecretLinks:
                 return m.group(1) if m else None
 
             def do_GET(self):
+                path = urllib.parse.urlparse(self.path).path.rstrip("/")
+                if path.endswith("/gsc/callback") and links.gsc_callback:
+                    # Google's OAuth redirect, behind nginx:
+                    # https://<host>/envoyclaw-secret/gsc/callback
+                    q = urllib.parse.parse_qs(
+                        urllib.parse.urlparse(self.path).query,
+                        keep_blank_values=True)
+                    try:
+                        ok, html = links.gsc_callback(q)
+                    except Exception:
+                        ok, html = False, _page(
+                            "Hoy ni. Abar chesta koro.")
+                    return self._send(200 if ok else 400, html)
                 token = self._token()
                 name = links.peek(token) if token else None
                 if not name:
