@@ -201,3 +201,36 @@ def top_title(dim):
 
 def opportunity_title():
     return "প্রথম পেজের কাছাকাছি কীওয়ার্ড (position 4-20)"
+
+
+# -- GitHub commits ------------------------------------------------------------
+
+def repo_commits_title(repo, n):
+    return "%s-এর শেষ %dটি commit:" % (repo, n)
+
+
+def repo_commit_line(sha, msg, date):
+    return "- %s — %s (%s)" % (sha, msg, date)
+
+
+def repo_no_commits(repo):
+    return "%s-এ কোনো commit পাইনি।" % repo
+
+
+# -- server changes ------------------------------------------------------------
+
+def restart_ask(svc):
+    return ("%s restart করব? সার্ভারে সত্যিই %s restart হবে, তাই আগে "
+            "জিজ্ঞেস করছি। হ্যাঁ বললে করব, না বললে কিছুই করব না।" % (svc, svc))
+
+
+def restarted(svc):
+    return "%s restart হয়ে গেছে।" % svc
+
+
+def restart_failed(svc, reason):
+    return "%s restart হয়নি: %s।" % (svc, reason)
+
+
+def restart_cancelled(svc):
+    return "ঠিক আছে, %s restart করিনি।" % svc

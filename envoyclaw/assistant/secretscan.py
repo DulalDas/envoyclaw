@@ -23,6 +23,19 @@ WARNING = (
     "through the secret link instead: type 'secret GROQ_API_KEY' and "
     "I'll send a one-time link.")
 
+CARD_WARNING = (
+    "এটা কার্ড নম্বর, চ্যাটে রাখব না। কার্ড নম্বর চ্যাটে দিলে অন্যের হাতে "
+    "যেতে পারে, তাই আমি লিখেও রাখিনি। টাকা দেওয়ার দরকার হলে সাইটে নিজে "
+    "কার্ডের তথ্য দাও, আমাকে চ্যাটে লিখো না।",
+    "That is a card number, so I won't keep it in chat. Type card details "
+    "on the site yourself; don't send them to me here.")
+
+ACCOUNT_WARNING = (
+    "এটা ব্যাংক বা অ্যাকাউন্ট নম্বর, চ্যাটে রাখব না। টাকা পাঠানোর দরকার "
+    "হলে ব্যাংকের অ্যাপ থেকে নিজে করো, নম্বরটা চ্যাটে রেখো না।",
+    "That is a bank or account number, so I won't keep it in chat. Use "
+    "your bank app for payments instead of sending the number here.")
+
 REPLACEMENT = "[redacted]"
 
 # Known key shapes. Matched whole, replaced whole.
@@ -109,6 +122,33 @@ def spans(text):
             start = m.start(2)
             out.append((start, start + len(value)))
     return _merge(out)
+
+
+CARD_RE = re.compile(r"(?<![\w/.\-:])(?:\d[ -]?){13,19}(?![\w/\-:]|\.\d)")
+ACCOUNT_RE = re.compile(r"(?<![\w/.\-:])\d{9,18}(?![\w/\-:]|\.\d)")
+ACCOUNT_WORD = re.compile(r"(?i)\b(account|a/c|ac no|khata|bank)\b")
+
+
+def kind(text):
+    """What kind of secret this is: card, account/bank number, or key."""
+    t = text or ""
+    if CARD_RE.search(t):
+        return "card"
+    if ACCOUNT_RE.search(t):
+        return "account"
+    if ACCOUNT_WORD.search(t) and NUM_RE.search(t):
+        return "account"
+    return "key"
+
+
+def warning_for(text):
+    """The right fixed warning for the shape that was pasted."""
+    k = kind(text)
+    if k == "card":
+        return CARD_WARNING
+    if k == "account":
+        return ACCOUNT_WARNING
+    return WARNING
 
 
 def _merge(items):

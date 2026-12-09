@@ -363,7 +363,7 @@ class ModelFailureTest(unittest.TestCase):
         out = str(b.handle("o", "edit loadbro index.html :: x"))
         self.assertNotIn("known:", out)
         self.assertNotIn("could not run", out)
-        self.assertIn("backend", out)  # known site, no editor setup yet
+        self.assertIn("নিজেই", out)  # plain words, no config/backend jargon
 
     def test_router_failure_text_is_plain(self):
         res = [("seo", "x", "seo failed: no keyword suggestions available",

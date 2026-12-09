@@ -84,8 +84,9 @@ class SiteResolveTest(unittest.TestCase):
         msg = str(ctx.exception)
         self.assertIn("is known", msg)
         bn = guard.friendly_error(msg, "banglish")
-        self.assertIn("backend", bn)
         self.assertIn("চিনি", bn)
+        for word in ("backend", "config", "sites"):
+            self.assertNotIn(word, bn)
 
     def test_brain_preview_from_a_domain_name(self):
         b, prov, home = mk(lambda m: (

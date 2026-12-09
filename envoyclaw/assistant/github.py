@@ -24,6 +24,8 @@ import re
 import urllib.error
 import urllib.request
 
+from . import bn
+
 API = "https://api.github.com"
 MAX_BYTES = 60000
 TEXT_EXT = (".html", ".htm", ".css", ".js", ".json", ".txt", ".xml", ".md",
@@ -113,6 +115,22 @@ class Github:
         return ("Open PRs in %s:\n" % r + "\n".join(
             "#%d %s" % (p["number"], p["title"][:80]) for p in data)
             if data else "No open PRs in %s." % r)
+
+    def commits(self, name, n=5):
+        """The last few commits, short sha and first line, in Bengali."""
+        r = self.repo(name)
+        data = self.http("GET", "/repos/%s/commits?per_page=%d" % (r, n))
+        if not data:
+            return bn.repo_no_commits(r)
+        lines = [bn.repo_commits_title(r, len(data))]
+        for c in data:
+            commit = c.get("commit") or {}
+            msg = (commit.get("message") or "").splitlines()
+            date = ((commit.get("author") or {}).get("date") or "")[:10]
+            lines.append(bn.repo_commit_line(c.get("sha", "")[:7],
+                                             (msg[0] if msg else "")[:80],
+                                             date))
+        return "\n".join(lines)
 
     def ci(self, name):
         r = self.repo(name)
@@ -370,6 +388,8 @@ class Github:
         rest = parts[1] if len(parts) > 1 else ""
         if sub == "repos":
             return self.repos()
+        if sub == "commits":
+            return self.commits(rest.split()[0] if rest else "")
         if sub in ("issues", "prs", "ci") and rest:
             return getattr(self, sub)(rest.split()[0])
         if sub == "commit":
@@ -390,7 +410,8 @@ class Github:
                     "Body: %s\n\nChange id %s. Reply 'apply %s' to create "
                     "it." % (r, title.strip()[:200], body.strip()[:300],
                              eid, eid, ))
-        return ("Usage: gh repos | gh issues <repo> | gh prs <repo> | "
+        return ("Usage: gh repos | gh commits <repo> | gh issues <repo> | "
+                "gh prs <repo> | "
                 "gh ci <repo> | gh issue <repo> :: <title> | <body> | "
                 "gh commit <repo> <path> :: <change> | gh revert <repo> "
                 "<sha> | gh deploy <repo> [workflow] [branch]")

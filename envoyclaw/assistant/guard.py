@@ -205,11 +205,38 @@ def friendly_error(err, lang="banglish", what=""):
     m = re.search(r"site '([^']*)' is known \(([^)]*)\)", e)
     if m:
         name, url = m.group(1), m.group(2).strip()
-        return say(lang, "'%s' সাইটটা চিনি (%s), কিন্তু ওর ফাইল এডিট করার "
-                   "সেটআপ (backend) করা নেই। config-এর sites-এ যোগ করতে হবে।"
+        return say(lang, "'%s' সাইটটা চিনি (%s)। ওর ফাইল এখন সরাসরি বদলাতে "
+                   "পারি না, বললে আমি নিজেই ওটার যা দরকার করে নেব।"
                    % (name, url),
-                   "I know the site '%s' (%s), but it has no editor backend "
-                   "set up yet; it goes under config sites." % (name, url))
+                   "I know the site '%s' (%s). I can't change its files yet; "
+                   "say the word and I'll set it up myself." % (name, url))
+    if re.search(r"unknown backend for this site|no editor backend|"
+                 r"cpanel token variable is not set", low):
+        return say(lang, "ওই সাইটের ফাইল এখন সরাসরি বদলাতে পারি না। বললে আমি "
+                   "নিজেই ওটার যা দরকার করে নেব, তোমাকে কোথাও কিছু লিখতে হবে "
+                   "না।", "I can't change that site's files yet. Say the word "
+                   "and I'll set it up myself; you don't have to edit "
+                   "anything.")
+    if re.search(r"unknown vps|vps_hosts|no vps", low):
+        return say(lang, "কোনো সার্ভার এখনও যুক্ত করা নেই, তাই সার্ভারে কিছু "
+                   "করতে পারছি না। বললে আমি সেটা দেখে নেব।",
+                   "No server is connected yet, so I can't change anything "
+                   "on one.")
+    if re.search(r"ssh key_path|ssh failed|ssh ", low):
+        return say(lang, "সার্ভারে ঢুকতে পারছি না (ssh-এ সমস্যা)। মেশিনে ঢোকার "
+                   "চাবিটা ঠিক আছে কিনা দেখতে হবে।",
+                   "I can't get into the server (an ssh problem). The login "
+                   "key on the machine needs a look.")
+    if "service name looks wrong" in low:
+        return say(lang, "কোন সার্ভিসটা বদলাতে হবে সেটা বুঝতে পারিনি। নামটা "
+                   "আর একবার বলো (যেমন nginx)।",
+                   "I couldn't tell which service you mean. Say the name "
+                   "again (for example nginx).")
+    if "no pending vps change" in low:
+        return say(lang, "ওই কাজটা আর অপেক্ষায় নেই (এক ঘণ্টা পর মুছে যায়)। "
+                   "আবার বললে নতুন করে জিজ্ঞেস করব।",
+                   "That pending change has expired. Ask again and I'll "
+                   "confirm it fresh.")
     m = re.search(r"unknown site '([^']*)'\s*\(known:\s*([^)]*)\)", e)
     if m:
         name, known = m.group(1), m.group(2).strip()

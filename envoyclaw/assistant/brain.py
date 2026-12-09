@@ -112,6 +112,25 @@ _DAY_OR_TIME = re.compile(
     r"(?i)\\b(kal|kalke|porshu|ajke|aj|aaj|tomorrow|today|\\d{1,2}(:\\d{2})?"
     r"\\s*(tay|tai|ta|am|pm)|\\d+\\s*(minute|min|ghonta|ghanta|hour|din))\\b")
 
+SERVICES = ("nginx", "apache2", "apache", "php-fpm", "mysql", "mariadb",
+            "postgresql", "redis", "gunicorn", "envoyclaw", "docker",
+            "caddy", "ssh", "cron")
+
+_SVC = (r"(nginx|apache2?|php[\w.-]*|mysql|mariadb|postgresql|redis|"
+        r"gunicorn|envoyclaw|docker|caddy)")
+
+SERVER_CHANGE = re.compile(
+    r"(?i)\b(restart|reload|stop|bondho|chalu)\b[^.\n]{0,25}\b" + _SVC +
+    r"\b|\b" + _SVC + r"\b[^.\n]{0,25}\b(restart|reload|stop|bondho|"
+    r"chalu)\b")
+
+YES_WORDS = frozenset("""
+hyan han hae hya ha yes y ok okay koro হ্যাঁ হা করো কর
+""".split())
+NO_WORDS = frozenset("""
+na nah no n না thak rakho cancel thako
+""".split())
+
 BACKUP_DONE_Q = re.compile(
     r"(?i)\bbackup\b[^.\n]{0,30}\b(korechi|korechhi|korlam|hoyeche|"
     r"hoyechhe|holo|done|shesh|sesh|kora hoyeche)\b|"
@@ -191,6 +210,8 @@ class Brain:
         self._owner_key = ""  # sender of the message being handled
         self._last_run = {}  # sender -> (run id, ts) of the previous reply
         self._backup_pending = {}  # sender -> (ts, [cpanel aliases])
+        self._confirm_server = {}  # sender -> service waiting for his yes
+        self._vps = None
         self._fb = {"tools": [], "model": False}
         self._cfg = load_config(home)
         self._editor = None
@@ -340,7 +361,7 @@ class Brain:
             # history, the run log or memory. He gets fixed text here, not
             # model text, so it can never come out garbled.
             out = Reply(guard.say(guard.reply_lang(text),
-                                  *secretscan.WARNING))
+                                  *secretscan.warning_for(text)))
             out.raw = True
             return out
         reask = None
@@ -400,6 +421,20 @@ class Brain:
             return self.rate(sender, run["id"], -1) if run else "Noted."
         ack = ""
         lang = guard.language(text)
+        pend = self._confirm_server.pop(sender, None)
+        if pend:
+            word = re.sub(r"[^\w\u0980-\u09FF]+", " ", text.lower()).strip()
+            if word in YES_WORDS or word.startswith(("hyan", "hae", "hya",
+                                                     "হ্যাঁ")):
+                return self._restart_now(pend, lang)
+            if word in NO_WORDS or word.startswith(("na ", "nah", "না ")):
+                return bn_mod.restart_cancelled(pend)
+        m = SERVER_CHANGE.search(text)
+        if m:
+            svc = self._service_in(text)
+            if svc:
+                self._confirm_server[sender] = svc
+                return bn_mod.restart_ask(svc)
         if BACKUP_DONE_Q.search(text):
             return self._backup_answer(lang)
         if looks_like_correction(text):
@@ -806,6 +841,9 @@ class Brain:
                     or sender in self._pending_q):
                 routed = self._route(sender, text)
                 if routed is not None:
+                    routed = converse.strip_repeat(
+                        routed, self._hist.get(sender))
+                if routed is not None:
                     return routed
             return self._chat(sender, text)
         return self._goal(text)
@@ -961,14 +999,41 @@ class Brain:
                                     "browser_sites", {})))
         return self._browser
 
+    @property
+    def vps(self):
+        if self._vps is None:
+            self._vps = hostadmin_mod.Vps(self.home, self._cfg,
+                                          self._admin_pending)
+        return self._vps
+
+    def _restart_now(self, svc, lang):
+        """He said yes: restart it for real and say what happened."""
+        try:
+            out = self.vps.restart_service(svc)
+        except hostadmin_mod.AdminError as e:
+            return guard.friendly_error(e, lang, svc + " restart")
+        code = re.search(r"\(exit (\d+)\)", out)
+        if code and code.group(1) != "0":
+            return bn_mod.restart_failed(
+                svc, "সার্ভারে error (exit %s)" % code.group(1))
+        return bn_mod.restarted(svc)
+
+    def _service_in(self, text):
+        low = (text or "").lower()
+        for svc in SERVICES:
+            if re.search(r"(?<![a-z0-9-])%s(?![a-z0-9-])" % re.escape(svc),
+                         low):
+                return svc
+        return None
+
     def _gh(self, arg):
         """GitHub commands with the repo name resolved first: "deploy
         envoyclaw" and "deploy" both mean this bot's repo."""
         parts = str(arg or "").split()
-        if parts and parts[0].lower() == "deploy":
+        if parts and parts[0].lower() in ("deploy", "commits"):
             repo = parts[1] if len(parts) > 1 else ""
             fixed = self._deploy_repo(repo)
-            parts = ["deploy", fixed] + parts[2:]
+            parts = [parts[0], fixed] + parts[2:]
             arg = " ".join(parts)
         return self.github.handle(arg, self.editor)
 
@@ -1272,7 +1337,8 @@ class Brain:
         """Photo / voice note from the owner."""
         if caption and secretscan.has_secret(caption):
             # A key typed under a photo is still a key in the chat.
-            return guard.say(guard.reply_lang(caption), *secretscan.WARNING)
+            return guard.say(guard.reply_lang(caption),
+                             *secretscan.warning_for(caption))
         if kind == "voice":
             text = media_mod.transcribe(self._cfg, data, mime)
             if not text:

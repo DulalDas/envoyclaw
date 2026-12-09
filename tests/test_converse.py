@@ -25,7 +25,12 @@ class ConverseTest(unittest.TestCase):
         self.assertEqual(converse.language("আজকের আবহাওয়া কেমন"), "bangla")
         self.assertEqual(converse.language("what is the weather"),
                          "english")
-        self.assertIn("Bangla script", converse.language_hint("আমি"))
+        self.assertIn("Bengali script", converse.language_hint("আমি"))
+        # Bangla-always: the hint must never ask for English or Banglish
+        for text in ("আমি", "ami kal ja korbo bolo", "what is the weather"):
+            hint = converse.language_hint(text)
+            self.assertNotIn("Reply in English", hint)
+            self.assertNotIn("in English letters", hint)
         self.assertIn("ONE short question", converse.language_hint("hi"))
         self.assertIn("Kaj shuru", converse.progress_note(["audit"],
                                                           "ami dekhbo"))

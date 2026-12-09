@@ -216,6 +216,14 @@ class Vps:
         return ("PREVIEW on %s (%s):\n  %s\nReply 'vps confirm %s' to "
                 "run it." % (alias, kind, command, pid))
 
+    def restart_service(self, svc, alias=None):
+        """Restart one service now, after the owner's yes. Real output."""
+        if not SERVICE.match(svc or ""):
+            raise AdminError("service name looks wrong")
+        alias = alias or next(iter(self.hosts), "")
+        self._host(alias)
+        return self._exec(alias, "systemctl restart %s" % svc)
+
     def confirm(self, pid):
         it = self.pending.take(pid.strip())
         if it is None or it["kind"] != "vps":

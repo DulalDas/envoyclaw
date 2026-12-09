@@ -123,7 +123,7 @@ class NumberRedactTest(unittest.TestCase):
     def test_account_number_never_reaches_the_log(self):
         b, prov, _ = mk()
         out = str(b.handle("o", "amar account number 123456789012"))
-        self.assertIn("revoke", out.lower())
+        self.assertIn("অ্যাকাউন্ট নম্বর", out)
         self.assertNotIn("123456789012", out)
         self.assertEqual(prov.calls, [])
         runs = b.learning.recent_runs("o") if hasattr(

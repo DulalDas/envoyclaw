@@ -210,21 +210,48 @@ def match_language(text, reply):
     return True
 
 
+SENT_SPLIT = re.compile(r"(?<=[।?!.\n])")
+Q_START = re.compile(r"(?i)^\s*(কোন|কী|কি|কেন|কখন|কোথায়|কেমন|কবে|"
+                     r"how|what|which|why|when|where|who)\b")
+
+
+def _is_question(part):
+    """A nagging line: ends with ? or opens with a question word."""
+    t = (part or "").strip()
+    return t.endswith("?") or bool(Q_START.match(t))
+
+
+def _norm_sent(part):
+    return re.sub(r"\W+", " ", (part or "").lower()).strip()
+
+
 def strip_repeat(reply, hist):
-    """Drop a question line the assistant already asked in its last two
-    turns; he ignored it once, so asking again is nagging."""
+    """Drop a sentence the assistant already said in its last two turns;
+    he ignored it once, so saying it again is nagging.
+
+    Works sentence by sentence, so it covers Bengali answers too: there a
+    line often ends without a question mark ("কোন স্ক্রিনশটটা দাও"), and a
+    whole reply can end without one.
+    """
+    if type(reply) is not str:
+        return reply
     prev = set()
     for role, c in (hist or [])[-4:]:
         if role == "assistant":
-            for ln in c.splitlines():
-                if ln.strip().endswith("?"):
-                    prev.add(re.sub(r"\W+", " ", ln.lower()).strip())
-    if not prev or type(reply) is not str:
+            for part in SENT_SPLIT.split(c or ""):
+                n = _norm_sent(part)
+                if len(n) >= 8:
+                    prev.add(n)
+    if not prev:
         return reply
-    keep = [ln for ln in reply.splitlines()
-            if not (ln.strip().endswith("?") and
-                    re.sub(r"\W+", " ", ln.lower()).strip() in prev)]
-    return "\n".join(keep).strip() or reply
+    keep = []
+    for part in SENT_SPLIT.split(reply):
+        n = _norm_sent(part)
+        if n and len(n) >= 8 and n in prev and _is_question(part):
+            continue
+        keep.append(part)
+    out = "".join(keep).strip()
+    return out or reply
 
 
 STRONG = re.compile(
@@ -242,7 +269,6 @@ def is_banter(text):
 
 
 def language_hint(text):
-    lang = language(text)
     base = TUMI_RULE + (" Style: lead with the answer, then at most 3 short lines of"
             " detail. Plain words, no filler or apologies. If the request"
             " is ambiguous and a wrong guess would cost him something,"
@@ -250,12 +276,10 @@ def language_hint(text):
             " with a word; otherwise pick the sensible default and do it."
             " Use the earlier messages to resolve 'it', 'that', 'the"
             " same'.")
-    if lang == "bangla":
-        return " Reply in Bangla script, simple words." + base
-    if lang == "banglish":
-        return " Reply in Banglish (Bangla in English letters), the way" \
-               " he writes." + base
-    return " Reply in English." + base
+    # Always Bengali script: he reads Bengali, so a reply that follows his
+    # English or Banglish wording is a reply he cannot read.
+    return (" Reply in Bengali script, simple words, even when he writes in"
+            " English or Banglish." + base)
 
 
 def progress_note(tools, text):

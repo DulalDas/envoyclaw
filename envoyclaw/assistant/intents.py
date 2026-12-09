@@ -55,6 +55,13 @@ hoyeche hoyechhe koro kor korte
 # The bot's own repo: "envoyclaw deploy koro" means this repo.
 SELF_REPOS = ("envoyclaw", "envoy-claw", "envoy claw")
 
+COMMIT_Q = re.compile(
+    r"(?i)\bcommit\w*\b[^.\n]{0,30}\b(ki|koto|ache|achhe|dekhao|show|"
+    r"list|recent|last|latest|history)\b|"
+    r"\b(ki|koto|last|latest|recent)\b[^.\n]{0,20}\bcommit\w*\b")
+COMMIT_OTHER = re.compile(r"(?i)\b(undo|revert|rollback|deploy|message|"
+                          r"commit koro|commit kore)\b")
+
 SEO_PROBLEM = re.compile(
     r"(?i)\bseo\b[^.\n]{0,40}\b(problem|somossa|shomossa|issue|bhul|vul|"
     r"ki\s+hoise|ki\s+hoyeche|ki\s+hocche|ki\s+holo|ki\s+korte\s+hobe|"
@@ -156,6 +163,9 @@ def match(text, hints=None):
             if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
                     name.lower()), low) and "." not in name:
                 return "gsc queries " + name
+    if COMMIT_Q.search(low) and not COMMIT_OTHER.search(low):
+        repo = _repo_for_deploy(low)
+        return "gh commits" + (" " + repo if repo else "")
     if GH_DEPLOY.search(low) and GH_ASK.search(low) \
             and not GH_QUESTION.search(low):
         repo = _repo_for_deploy(low)
