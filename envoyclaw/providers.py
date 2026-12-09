@@ -111,7 +111,7 @@ class Provider:
 
 # Task kinds that may use a "tier": "smart" provider. Everything else
 # (router, answer, general, worker, ...) stays on the normal chain.
-SMART_KINDS = frozenset(("build", "study", "plan"))
+SMART_KINDS = frozenset(("build", "study", "plan", "analysis"))
 
 
 class ProviderChain:

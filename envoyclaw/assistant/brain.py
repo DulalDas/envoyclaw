@@ -1329,6 +1329,19 @@ class Brain:
                 "<id>' removes it. Flows that need approval still ask "
                 "you each time." % (expr, cmd))
 
+    SMART_ANSWER_WORDS = ("research", "analy", "plan", "strate", "idea",
+                          "page", "content", "trending", "topic", "seo",
+                          "rank", "review", "ki ki", "kivabe", "keno",
+                          "compare", "likho", "brief", "suggest", "improve",
+                          "notun", "opportunit")
+
+    def _answer_kind(self, text):
+        low = (text or "").lower()
+        for w in self.SMART_ANSWER_WORDS:
+            if w in low:
+                return "analysis"
+        return "answer"
+
     def _shot(self, arg):
         url, path = self.browser.shot(arg)
         return "Screenshot of " + url, path
@@ -1607,7 +1620,7 @@ class Brain:
         for attempt in range(2):
             try:
                 out = chain.chat(messages, max_tokens=self._cfg.get(
-                    "chat_max_tokens", 600))
+                    "chat_max_tokens", 600), kind=self._answer_kind(text))
             except ProviderError:
                 break
             reply = guard.sane_model_text(out)
