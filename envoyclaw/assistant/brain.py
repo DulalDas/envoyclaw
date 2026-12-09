@@ -51,6 +51,7 @@ from . import health as health_mod
 from . import converse
 from . import intents as intents_mod
 from . import monitor as monitor_mod
+from . import study as study_mod
 
 HELP = (
     "Just write normally, in Bangla or English: 'amar site gulor list de',"
@@ -188,6 +189,10 @@ class Brain:
             "you type apply)",
             lambda a: self.github.handle(a, self.editor)))
         self.registry.register(Capability(
+            "study", "study add <topic> [every N days] | list | show | "
+            "now | url | remove: I read up on topics now and then and "
+            "keep notes", self._study))
+        self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
             "(changes nothing)", lambda a: self.editor.propose(a)))
         self.registry.register(Capability(
@@ -313,7 +318,8 @@ class Brain:
         return None
 
     def _hints(self, text):
-        return self.learning.rules_block(text) + self.prefs.block()
+        return (self.learning.rules_block(text) + self.prefs.block()
+                + study_mod.relevant(self.home, text))
 
     def _model_or_none(self):
         try:
@@ -588,6 +594,13 @@ class Brain:
             self.browser, self._model(), arg,
             hints=router_mod.known_sites(self._cfg))
         return Reply(answer, shot) if shot else answer
+
+    def _study(self, arg):
+        def search(q):
+            from .research import search as web_search
+            return web_search(q, 3)
+        return study_mod.Study(self.home, self._cfg, chain=self._model(),
+                               search=search).handle(arg)
 
     def _monitor(self, arg):
         m = monitor_mod.Monitor(self.home, self._cfg)

@@ -52,3 +52,13 @@ fine-grained `ENVOYCLAW_GITHUB_TOKEN` with Contents and Actions write.
 Workflow files and non-text paths cannot be edited from chat. Plain
 language reaches these through the router; approvals are never routed from
 language and are refused on voice.
+
+## Study mode (batch 7)
+
+`study add <topic> [every N days]` (or "study koro: <topic>") makes EnvoyClaw
+read docs and blogs on a topic and keep short notes in `knowledge/<topic>.md`;
+later answers use matching notes, labelled as untrusted reference with the
+source URL. Defaults: weekly (min 24h, max 30 days), 3 pages per run, one
+fetch per site, 5 s gap, 30 fetches a day, robots.txt obeyed, ETag skip,
+failures back off and pause after 5. `study list|show|now|url|remove`.
+Config `study.notify` (default true) controls the one-line digest.

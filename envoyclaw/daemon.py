@@ -252,6 +252,41 @@ class Daemon:
         else:
             threading.Thread(target=work, daemon=True).start()
 
+    def _study_tick(self, now=None):
+        """Read up on due study topics in a background thread, at most
+        one run at a time."""
+        import threading
+        from .assistant import study as study_mod
+        if getattr(self, "_study_busy", False):
+            return
+        st = study_mod.Study(self.home, self.config,
+                             chain=self.brain._model_or_none(),
+                             search=self._study_search,
+                             now=(lambda: now) if now else None)
+        if not st.due():
+            return
+        self._study_busy = True
+
+        def work():
+            try:
+                lines = st.run_due()
+                if lines and self.config.get("study", {}).get("notify",
+                                                              True):
+                    self.notify_owners("\n".join(lines))
+            except Exception as e:
+                print("[study error: %s]" % type(e).__name__)
+            finally:
+                self._study_busy = False
+        if now is not None:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _study_search(q):
+        from .assistant.research import search
+        return search(q, 3)
+
     def tick(self, now=None):
         master = Master(self.home, chain=self.brain.chain)
         try:
@@ -264,6 +299,10 @@ class Daemon:
             self._monitor_tick(now)
         except Exception as e:
             print("[monitor tick error: %s]" % type(e).__name__)
+        try:
+            self._study_tick(now)
+        except Exception as e:
+            print("[study tick error: %s]" % type(e).__name__)
         sched = Scheduler(self.home)
         due = sched.due(now)
         sched.close()

@@ -44,6 +44,9 @@ ALLOWED = {
           "'ci <repo>'",
     "edit": "PREVIEW a change to a configured site's file (changes "
             "nothing); arg = '<site> <path> :: <what to change>'",
+    "study": "topics he wants me to keep reading up on (docs, blogs); "
+             "arg = 'add <topic> [every N days]' | 'list' | 'show <topic>' "
+             "| 'now <topic>' | 'url <topic> <page>' | 'remove <topic>'",
     "health": "is a site up and healthy (status, speed, SSL, broken "
               "links); arg = URL",
     "sites": "list the sites and servers I know about; arg = 'all'",
@@ -98,6 +101,8 @@ Examples:
 "envoyclaw er README te install section add koro" -> gh "commit envoyclaw README.md :: add an install section"
 "oi last commit ta undo koro (sha abc1234)" -> gh "revert envoyclaw abc1234"
 "envoyclaw deploy koro" -> gh "deploy envoyclaw"
+"python asyncio niye porashona koro, proti shoptahe" -> study "add python asyncio every 7 days"
+"ki ki shikhecho" -> study "list"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 
 Recent chat (context only):

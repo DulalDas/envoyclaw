@@ -46,6 +46,14 @@ UNIT = {"minute": "minutes", "minutes": "minutes", "min": "minutes",
         "din": "days", "day": "days", "days": "days"}
 
 
+STUDY_ADD = re.compile(r"(?i)^\s*(?:study(?: koro)?|porashona koro|shikho|learn about|"
+                       r"read up on)\s*[:,-]?\s*(.{3,80}?)\s*$")
+STUDY_LIST = re.compile(r"(?i)(ki ki shikhecho|ki ki porcho|what are you "
+                        r"studying|what have you learned|study list)")
+STUDY_SUBS = ("add", "list", "show", "now", "url", "remove", "stop",
+              "status")
+
+
 def _site_url(low, hints):
     for name, url in hints.items():
         if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
@@ -80,6 +88,11 @@ def match(text, hints=None):
         unit = UNIT.get(m.group(2).lower(), "minutes")
         return "remind me in %s %s to %s" % (m.group(1), unit,
                                              m.group(3).strip())
+    if STUDY_LIST.search(low) and len(words) <= 6:
+        return "study list"
+    m = STUDY_ADD.match(t)
+    if m and m.group(1).split()[0].lower() not in STUDY_SUBS:
+        return "study add " + m.group(1)
     if HELP.search(low):
         return "help"
     if BRIEFING.search(low) and len(words) <= 6:
