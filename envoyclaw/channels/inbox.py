@@ -32,7 +32,7 @@ def mergeable(text):
     t = (text or "").strip()
     if not t or len(t) > MERGE_MAX_CHARS:
         return False
-    if t.startswith("/") or "\n" in t:
+    if t.startswith("/") or "\n" in t or "code=" in t:
         return False
     first = t.lower().split(None, 1)[0].strip(".,!?:;")
     return first not in _STANDALONE_FIRST

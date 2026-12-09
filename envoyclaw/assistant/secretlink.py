@@ -37,7 +37,8 @@ DEFAULT_PORT = 8766
 # Variables that can be set through a link. Anything else is refused.
 DEFAULT_ALLOWED = (
     "GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY",
-    "ENVOYCLAW_GITHUB_TOKEN", "ENVOYCLAW_GSC_CLIENT_SECRET",
+    "ENVOYCLAW_GITHUB_TOKEN", "ENVOYCLAW_GSC_CLIENT_ID",
+    "ENVOYCLAW_GSC_CLIENT_SECRET",
     "ENVOYCLAW_GSC_REFRESH_TOKEN",
 )
 # Core variables that no config entry can ever add to the allowlist.

@@ -52,6 +52,12 @@ def split_text(text, limit=MAX_LEN):
     return [c for c in chunks if c.strip()] or ["(empty reply)"]
 
 
+def looks_like_secret(text):
+    """A pasted OAuth redirect address (loopback + code/error)."""
+    from ..assistant.gscconnect import looks_like_redirect
+    return looks_like_redirect(text)
+
+
 def parse_update(update):
     """Return (user_id, chat_id, text, update_id) for a private text
     message, or None for anything else (groups, media, edits)."""
@@ -165,6 +171,16 @@ class TelegramClient:
                     [{"text": label, "callback_data": data}
                      for label, data in buttons]]}
             self.call("sendMessage", params)
+
+    def delete_message(self, chat_id, message_id):
+        """Best effort: remove a message from the chat (used for pasted
+        OAuth addresses). Returns True when Telegram deleted it."""
+        try:
+            self.call("deleteMessage", {"chat_id": chat_id,
+                                        "message_id": message_id})
+            return True
+        except TelegramError:
+            return False
 
     def answer_callback(self, callback_id, text=""):
         try:
@@ -288,6 +304,12 @@ def poll_forever(client, handler, stop=None, sleep=time.sleep,
                               % type(e).__name__)
                 continue
             user_id, chat_id, text, _ = parsed
+            if looks_like_secret(text):
+                # An OAuth address carries a one-time code: remove it from
+                # the chat right away (it is already in memory to handle).
+                mid = (upd.get("message") or {}).get("message_id")
+                if mid is not None:
+                    client.delete_message(chat_id, mid)
             try:
                 handler(user_id, chat_id, text)
             except Exception as e:

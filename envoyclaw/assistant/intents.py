@@ -31,6 +31,13 @@ HELP = re.compile(r"(?i)(ki ki korte paro|ki korte paro|tumi ki ki par|"
                   r"what can you do|what do you do|what you can do|"
                   r"what are you able|your (features|abilities|"
                   r"capabilities)|help koro|commands? ki)")
+GSC_CONNECT = re.compile(
+    r"(?i)\b(search ?console|gsc)\b.*\b(connect|jor+o|joro|lagao|setup|"
+    r"set ?up|link|chalu)\b|\bconnect\b.*\b(search ?console|gsc)\b")
+GSC_RANK_Q = re.compile(
+    r"(?i)\bgoogle\b.*\b(koto|kon|kemon|what|which)\b.*\b(number|"
+    r"position|rank\w*|ache)\b|\b(koto|kon)\s*(number|position)\b.*"
+    r"\bgoogle\b")
 BACKUP_ALL = re.compile(
     r"(?i)\bbackup\b.*\b(sob|shob|all|every|sab)\b.*\b(sites?|"
     r"site ?gul\w*|website\w*)\b|\b(sob|shob|all|every|sab)\b.*\b(sites?"
@@ -99,6 +106,13 @@ def match(text, hints=None):
     m = STUDY_ADD.match(t)
     if m and m.group(1).split()[0].lower() not in STUDY_SUBS:
         return "study add " + m.group(1)
+    if GSC_CONNECT.search(low):
+        return "gsc connect"
+    if GSC_RANK_Q.search(low):
+        for name in (hints or {}):
+            if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(
+                    name.lower()), low) and "." not in name:
+                return "gsc queries " + name
     if BACKUP_ALL.search(low):
         return "backup all"
     if HELP.search(low):

@@ -34,3 +34,17 @@ The account must be an owner or user on each property. Domain properties
 appear as `sc-domain:example.com`. The code only calls the sites list
 and the searchAnalytics query; it cannot change sitemaps or properties.
 Data lags about 2 days, which the queries already allow for.
+
+## Connect from the chat (no server shell)
+Once the OAuth client exists (steps 1-3 above, client type "Desktop app",
+app published "In production", Search Console API enabled), put the client
+id and secret on the server with the secrets link ("secret
+ENVOYCLAW_GSC_CLIENT_ID", "secret ENVOYCLAW_GSC_CLIENT_SECRET"), restart,
+then in Telegram say "search console connect koro". The bot sends a Google
+link; open it on the phone, sign in, Allow. The next page will not load:
+copy its address and paste it into the chat. The bot deletes your message
+(when Telegram allows), exchanges the code, checks Search Console with a
+real call, saves the refresh token to the 600 secrets file and says
+"connected" only after both worked. Redirect default is
+`http://127.0.0.1:8765` (config `gsc.redirect_uri` to change); a Desktop
+client accepts any loopback port.

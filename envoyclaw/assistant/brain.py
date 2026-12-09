@@ -41,6 +41,7 @@ from .reminders import parse_reminder
 from .research import fetch_excerpt, research
 from .capabilities import Capability, Registry, Reply
 from . import gsc as gsc_mod
+from . import gscconnect as gscconnect_mod
 from . import browser as browser_mod
 from . import editor as editor_mod
 from . import github as github_mod
@@ -132,6 +133,7 @@ class Brain:
         self._pending_q = {}  # sender -> (original request, question, ts)
         self._pending = {}  # sender -> run id awaiting "what did you want?"
         self._lang = None
+        self._owner_key = ""  # sender of the message being handled
         self._last_run = {}  # sender -> (run id, ts) of the previous reply
         self._backup_pending = {}  # sender -> (ts, [cpanel aliases])
         self._fb = {"tools": [], "model": False}
@@ -144,6 +146,8 @@ class Brain:
         self.notifier = None  # fn(text_or_Reply); the daemon sets it
         self.handoff = Handoff(self._notify)
         self.gsc = None  # tests inject a fake; default builds from env
+        self.gscconnect = gscconnect_mod.GscConnect(
+            self._cfg, on_connected=lambda g: setattr(self, "gsc", g))
         self.registry = Registry()
         for name, summary, fn in (
                 ("seo", "keyword ideas + who ranks + content brief",
@@ -248,7 +252,13 @@ class Brain:
         from it: log the run, turn corrections into standing rules,
         take thumbs ratings."""
         text = (text or "").strip()
+        if self.gscconnect.looks_like_redirect(text):
+            # A pasted OAuth address holds a one-time code: handled here,
+            # before any history, run log or model sees it.
+            self._fb = {"tools": [], "model": False}
+            return self.gscconnect.handle_redirect(sender, text)
         self._fb = {"tools": [], "model": False}
+        self._owner_key = sender
         self._lang = ("banglish" if self.registry.route(text)[0]
                       else guard.language(text))
         pending = self._pending.pop(sender, None)
@@ -1046,7 +1056,8 @@ class Brain:
                       for _, _, _, r in results if getattr(r, "photo", None)),
                      None)
         if any(t in router_mod.PREVIEW_TOOLS or txt.startswith("PREVIEW")
-               for t, _, txt, _ in results):
+               or getattr(r, "raw", False)
+               for t, _, txt, r in results):
             answer = "\n\n".join(txt for _, _, txt, _ in results)
         else:
             answer = router_mod.synthesize(
@@ -1135,10 +1146,21 @@ class Brain:
             return "Usage: competitors <keyword>"
         return seo_mod.format_competitors(kw, seo_mod.competitors(kw))
 
+    NOT_CONNECTED = ("Search Console এখনও connect করা নেই। 'search console "
+                     "connect koro' বলো, আমি ধাপে ধাপে করিয়ে দেব।")
+
     def _gsc(self, arg):
         g = self.gsc or gsc_mod.Gsc()
         parts = arg.split(None, 1)
         sub = parts[0].lower() if parts else "sites"
+        if sub == "connect":
+            out = Reply(self.gscconnect.start(self._owner_key))
+            out.raw = True  # the link must reach him unchanged
+            return out
+        if not gsc_mod.configured(g.env):
+            out = Reply(self.NOT_CONNECTED)
+            out.raw = True
+            return out
         known = g.sites()
         if sub == "sites":
             return ("Search Console properties:\n" +

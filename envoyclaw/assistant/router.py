@@ -38,8 +38,10 @@ ALLOWED = {
     "audit": "on-page SEO check of one URL; arg = URL",
     "seo": "keyword ideas + who ranks + content brief; arg = keyword/topic",
     "competitors": "top ranking pages for a keyword, profiled; arg = keyword",
-    "gsc": "Search Console data; arg = 'sites' | 'queries <site>' | "
-           "'pages <site>' | 'opportunities <site>'",
+    "gsc": "Search Console data (his Google rankings, clicks, "
+           "impressions, positions); arg = 'sites' | 'queries <site>' | "
+           "'pages <site>' | 'opportunities <site>' | 'connect' (he wants "
+           "to connect Search Console)",
     "gh": "GitHub reads; arg = 'repos' | 'issues <repo>' | 'prs <repo>' | "
           "'ci <repo>'",
     "edit": "PREVIEW a change to a configured site's file (changes "
@@ -111,6 +113,8 @@ Examples:
 "python asyncio niye porashona koro, proti shoptahe" -> study "add python asyncio every 7 days"
 "tumi ekta feature add koro jeta amar site er traffic dollar e dekhabe" -> build "show site traffic estimate in dollars in the morning briefing"
 "amar Groq key ta dibo" -> secret GROQ_API_KEY
+"calculatr google a koto number a ache" -> gsc "queries calculatr"
+"search console connect koro" -> gsc "connect"
 "ki ki shikhecho" -> study "list"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 

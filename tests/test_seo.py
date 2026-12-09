@@ -123,7 +123,7 @@ class GscTest(unittest.TestCase):
         self.assertNotIn("top:", out)
         self.assertIn("No property", b.handle("o", "gsc queries zzz"))
         b.gsc = gsc.Gsc(env={})
-        self.assertIn("সেটআপ", b.handle("o", "gsc sites"))
+        self.assertIn("search console connect koro", b.handle("o", "gsc sites"))
         self.assertIn("Usage", b.handle("o", "audit"))
         self.assertIn("সাইটটা খুলতে পারিনি", b.handle("o", "audit http://127.0.0.1"))
         self.assertIn("- seo:", b.handle("o", "help"))
