@@ -47,6 +47,7 @@ from . import webagent as webagent_mod
 from . import flows as flows_mod
 from .captcha import Handoff
 from . import hostadmin as hostadmin_mod
+from . import health as health_mod
 
 HELP = (
     "EnvoyClaw commands:\n"
@@ -144,6 +145,12 @@ class Brain:
             "k=v] | schedule daily HH:MM :: run <site> <flow>: login, "
             "signup, forms, posts, profiles (captchas are handed to you)",
             self._flow))
+        self.registry.register(Capability(
+            "health", "health <url>: up, speed, SSL expiry, headers, "
+            "robots/sitemap, broken links (read-only)",
+            lambda a: health_mod.format_rows(
+                a.split()[0], health_mod.check(a.split()[0]))
+            if a.strip() else "Usage: health <url>"))
         self._admin_pending = hostadmin_mod.Pending()
         self.registry.register(Capability(
             "vps", "vps <host> health|status|logs|cron|disk|backup|run; "

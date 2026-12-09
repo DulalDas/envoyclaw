@@ -116,6 +116,16 @@ class SkillsTest(unittest.TestCase):
         names = {s.name for s in skills}
         self.assertTrue({"shell", "files", "web-read", "git",
                          "self-test"} <= names)
+        library = {"deep-research", "seo-audit", "long-form-writing",
+                   "social-media-kit", "code-review", "translation",
+                   "data-analysis", "email-drafting", "meeting-notes",
+                   "website-health-check", "image-prompt-craft",
+                   "site-signup-flow", "site-login-flow",
+                   "blog-post-publish", "form-filling",
+                   "account-profile-setup", "scheduled-site-task",
+                   "captcha-handoff", "vps-administration",
+                   "cpanel-administration"}
+        self.assertTrue(library <= names, library - names)
         for s in skills:
             self.assertTrue(s.description)
             self.assertTrue(len(s.body) > 100)

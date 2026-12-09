@@ -20,3 +20,16 @@ protection can still refuse; that is why captchas go to the owner.
 
 ## Captcha handoff
 See `skills/captcha-handoff/SKILL.md`. Never automatic.
+
+## Skill library (25 skills)
+Starter: shell, files, web-read, git, self-test. Browser: site-login-flow,
+site-signup-flow, blog-post-publish, form-filling, account-profile-setup,
+scheduled-site-task, captcha-handoff. Hosting: vps-administration (`vps`),
+cpanel-administration (`cpanel`). General: deep-research, seo-audit,
+long-form-writing, social-media-kit, code-review, translation,
+data-analysis, email-drafting, meeting-notes, website-health-check
+(`health <url>`), image-prompt-craft.
+
+Hosting config: `vps_hosts` {name: {host, user, port, key_path}},
+`cpanel_sites` {name: {host, user, port, token_env}}. Changes are
+previewed and need `confirm <id>`; deletes need a backup in the last 24h.
