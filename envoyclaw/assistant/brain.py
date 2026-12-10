@@ -104,7 +104,10 @@ SELF_KNOWLEDGE = (
     " needs setup (a token or a login). Never answer by telling him to"
     " type a command.")
 
-BENGALI_ONLY = (" Answer ONLY in Bengali script, in Bangla letters. Do not answer in English, not even one sentence.")
+BENGALI_ONLY = (" Answer ONLY in Bengali script, in Bangla letters. Every Bangla"
+                " word goes in বাংলা letters, never in Latin letters: not"
+                " 'kemon acho' but 'কেমন আছো'. Do not answer in English, not"
+                " even one sentence.")
 
 HISTORY_TURNS = 6
 
@@ -1666,8 +1669,12 @@ class Brain:
         reply = None
         for attempt in range(2):
             try:
+                # The retry goes to the smarter provider: the fast one is
+                # the one that keeps answering in Roman Bangla.
+                kind = (self._answer_kind(text) if attempt == 0
+                        else "analysis")
                 out = chain.chat(messages, max_tokens=self._cfg.get(
-                    "chat_max_tokens", 600), kind=self._answer_kind(text))
+                    "chat_max_tokens", 600), kind=kind)
             except ProviderError:
                 break
             reply = guard.sane_model_text(out)
