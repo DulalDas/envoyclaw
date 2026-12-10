@@ -139,7 +139,8 @@ class SplitJoinTest(unittest.TestCase):
         jobs = [{"id": 1, "title": "a", "status": pool.DONE, "result": "ok"},
                 {"id": 2, "title": "b", "status": pool.FAILED,
                  "error": "model said no"}]
-        out = pool.join(C(), "sob dekho", jobs)
+        out = pool.join(C(), "sob dekho", jobs, style=" Reply in Bengali"
+                        " script.")
         self.assertIn("ব্যর্থ", out)
 
 

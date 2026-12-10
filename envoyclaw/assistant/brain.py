@@ -999,7 +999,8 @@ class Brain:
         self._notify("%dটি কাজে ভাগ করেছি, %d জন worker শুরু করছে। %s"
                      % (len(ids), pool.running(), pool.queue.line()))
         rows = self._wait_team(pool, ids)
-        return pool_mod.join(self._model(), request, rows, pool.governor)
+        return pool_mod.join(self._model(), request, rows, pool.governor,
+                             style=converse.language_hint(request))
 
     def _wait_team(self, pool, ids):
         """Progress he can read: the queue line now and then, never a

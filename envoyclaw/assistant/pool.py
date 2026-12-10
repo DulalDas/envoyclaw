@@ -255,8 +255,9 @@ not pretend it worked. Maximum 8 short lines. Never tell him to type a
 command."""
 
 
-def join(chain, message, jobs, governor=None):
-    """The boss writes one Bengali answer from every job's report."""
+def join(chain, message, jobs, governor=None, style=""):
+    """The boss writes one Bengali answer from every job's report, in the
+    owner's address form and script."""
     parts = []
     for j in jobs:
         if j.get("status") == DONE:
@@ -270,7 +271,8 @@ def join(chain, message, jobs, governor=None):
     blob = "\n\n".join(parts)
     from ..providers import ProviderError
     from .guard import sane_model_text, latin_prose
-    prompt = JOIN_PROMPT % {"message": message[:1500], "results": blob}
+    prompt = JOIN_PROMPT % {"message": message[:1500], "results": blob} \
+        + style
     for attempt in range(2):
         try:
             if governor is not None:
