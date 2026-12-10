@@ -225,6 +225,8 @@ class Brain:
         self._builder = None
         self._build_thread = None
         self._build_hb = None  # last stage report
+        self._pool_obj = None  # boss + ten workers, started on first use
+        self._worker_ctx = threading.local()
         self._notifier = None  # fn(text_or_Reply); the daemon sets it
         self._pending_notices = []  # said before a notifier existed
         self._build_state = None  # {"stage": ..., "started": ...}
@@ -302,6 +304,12 @@ class Brain:
             "build", "build <feature in plain words>: I write the code and "
             "tests, run them, and show you a preview; nothing ships until "
             "you type yes", self._build))
+        self.registry.register(Capability(
+            "team", "team <request>: split the work across ten workers, run "
+            "the parts at once and give one answer", self._team))
+        self.registry.register(Capability(
+            "queue", "queue: what the workers are doing right now",
+            self._queue_line))
         from . import secretlink as secretlink_mod
         self.secrets = secretlink_mod.SecretLinks(
             self._cfg, notify=lambda t: self._notify(t))
@@ -903,6 +911,98 @@ class Brain:
             os.remove(self._build_file())
         except OSError:
             pass
+
+    POOL_WORKERS = 10
+    POOL_SLOTS = 3
+    TEAM_TIMEOUT = 900
+
+    def pool(self):
+        """The boss's workers, started on first use. They are silent:
+        only the boss answers him."""
+        if self._pool_obj is None:
+            from . import pool as pool_mod
+            self._pool_obj = pool_mod.Pool(
+                self.home, self._job_answer, workers=self.POOL_WORKERS,
+                governor=pool_mod.Governor(self.POOL_SLOTS)).start()
+        return self._pool_obj
+
+    def _job_answer(self, request):
+        """One worker's job: the same read-only pipeline the boss uses,
+        the governor around every model call, and no shared chat state."""
+        from . import pool as pool_mod
+        chain = self._model()
+        self._worker_ctx.busy = True
+        gov = self.pool().governor
+        rcfg = dict(self._cfg, router_hints=tuning.load_hints(self.home))
+        try:
+            with gov:
+                steps = router_mod.plan(chain, rcfg, request, [])
+        except Exception:
+            steps = None
+        if steps:
+            # A worker's job never splits again and never builds: only the
+            # boss splits, or one request becomes an endless tree of jobs.
+            inner = router_mod.Steps()
+            for t, a in steps:
+                if t not in ("team", "queue", "build"):
+                    inner.append((t, a))
+            steps = inner
+        if steps:
+            results = router_mod.run_steps(self.registry, steps)
+            if results:
+                try:
+                    with gov:
+                        return router_mod.synthesize(
+                            chain, request, results,
+                            extra=converse.language_hint(request))
+                except Exception:
+                    return "\n\n".join(t for _, _, t, _ in results)
+        system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
+                  + converse.language_hint(request)
+                  + guard.TRUTH_RULES % guard.clock_line(self._cfg))
+        with gov:
+            out = chain.chat([{"role": "system", "content": system},
+                              {"role": "user", "content": request}],
+                             max_tokens=self._cfg.get("chat_max_tokens", 600),
+                             kind="analysis")
+        return guard.sane_model_text(out) or ""
+
+    def _queue_line(self, arg=""):
+        return self.pool().queue.line()
+
+    def _team(self, arg):
+        """The boss: split his request into jobs, let the workers run
+        them, and give him one Bengali answer."""
+        from . import pool as pool_mod
+        request = (arg or "").strip()
+        if not request:
+            return "কী কাজ করতে হবে, এক লাইনে বলো।"
+        if getattr(self._worker_ctx, "busy", False):
+            return "এটা worker-এর ভেতরের কাজ, আবার ভাগ করা যাবে না।"
+        pool = self.pool()
+        jobs = pool_mod.split(self._model(), request, pool.governor)
+        ids = [pool.queue.add(req, title) for title, req in jobs]
+        self._notify("%dটি কাজে ভাগ করেছি, %d জন worker শুরু করছে। %s"
+                     % (len(ids), pool.running(), pool.queue.line()))
+        rows = self._wait_team(pool, ids)
+        return pool_mod.join(self._model(), request, rows, pool.governor)
+
+    def _wait_team(self, pool, ids):
+        """Progress he can read: the queue line now and then, never a
+        minute counter."""
+        from . import pool as pool_mod
+        end = time.time() + self.TEAM_TIMEOUT
+        told = time.time()
+        while time.time() < end:
+            rows = [pool.queue.get(i) for i in ids]
+            if all(r and r["status"] in (pool_mod.DONE, pool_mod.FAILED)
+                   for r in rows):
+                return rows
+            if time.time() - told > 20:
+                told = time.time()
+                self._notify(pool.queue.line())
+            time.sleep(0.5)
+        return [pool.queue.get(i) for i in ids]
 
     EDIT_ASK = re.compile(
         r"(?i)\b(change|update|edit|bodlao|bodle|badlao|badle|replace)\b")

@@ -46,6 +46,9 @@ ALLOWED = {
           "'ci <repo>'",
     "edit": "PREVIEW a change to a configured site's file (changes "
             "nothing); arg = '<site> <path> :: <what to change>'",
+    "team": "hand a bigger job to ten background workers that split it, "
+            "run the parts at once and report one answer; arg = the whole "
+            "request in his words",
     "build": "a NEW FEATURE or code change to EnvoyClaw itself, written "
              "in plain words; it writes code + tests, runs them and shows "
              "a preview; nothing ships until he types yes; arg = the "
@@ -118,6 +121,8 @@ Examples:
 "ki ki shikhecho" -> study "list"
 "amar cron job gulo dekhao" -> cpanel "main Cron list_cron"
 "calculatr.in e notun ki ki page banate pari" -> {"steps": []} (ideas, no tool)
+"calculatr.in ar loadbro.net dutor SEO audit koro ek shathe" -> team "SEO audit for calculatr.in and loadbro.net, both together"
+"10 ta agent diye ei kaj ta koro" -> team "<the work he just described>"
 
 Recent chat (context only):
 %(history)s

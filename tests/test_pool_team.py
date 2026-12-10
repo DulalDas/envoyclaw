@@ -1,0 +1,92 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from envoyclaw.assistant import pool
+from envoyclaw.assistant.brain import Brain
+from envoyclaw.config import save_config
+from envoyclaw.providers import Provider, ProviderChain
+
+
+class Scripted(Provider):
+    def __init__(self, fn):
+        Provider.__init__(self, "scripted", "https://x.test", "m")
+        self.fn = fn
+
+    def chat(self, messages, max_tokens=2048):
+        return self.fn(messages)
+
+
+def brain(fn, cfg=None):
+    home = tempfile.mkdtemp()
+    save_config(home, cfg or {"default_mode": "chat"})
+    return Brain(home, chain=ProviderChain([Scripted(fn)])), home
+
+
+def team_model(messages):
+    text = messages[-1]["content"]
+    if '"jobs"' in text:
+        return ('{"jobs": [{"title": "ek", "request": "do a"},'
+                ' {"title": "dui", "request": "do b"}]}')
+    if "workers ran" in text:
+        return "দুটো কাজই শেষ হয়েছে।"
+    return "ok"
+
+
+class BossTeamTest(unittest.TestCase):
+    def test_team_splits_runs_and_joins_in_bengali(self):
+        b, home = brain(team_model)
+        try:
+            b._job_answer = lambda req: "done " + req
+            out = str(b._team("dui kaj koro"))
+            self.assertIn("শেষ", out)
+            self.assertEqual(b._pool_obj.queue.summary()[pool.DONE], 2)
+            self.assertEqual(b._pool_obj.running(), 10)
+        finally:
+            b._pool_obj.stop_all()
+
+    def test_queue_command_is_bengali(self):
+        b, home = brain(lambda m: "ok")
+        try:
+            self.assertIn("সারি:", str(b.handle("o", "queue")))
+        finally:
+            b._pool_obj.stop_all()
+
+    def test_a_failed_job_is_named_in_the_answer(self):
+        def model(messages):
+            text = messages[-1]["content"]
+            if '"jobs"' in text:
+                return ('{"jobs": [{"title": "ek", "request": "good"},'
+                        ' {"title": "dui", "request": "bad"}]}')
+            if "workers ran" in text:
+                self.assertIn("FAILED", text)
+                return "একটা কাজ হয়েছে, একটা ব্যর্থ হয়েছে।"
+            return "ok"
+
+        b, home = brain(model)
+        try:
+            def job(req):
+                if req == "bad":
+                    raise RuntimeError("deliberate failure")
+                return "fine"
+            b._job_answer = job
+            out = str(b._team("dui kaj"))
+            self.assertIn("ব্যর্থ", out)
+            self.assertEqual(b._pool_obj.queue.summary()[pool.FAILED], 1)
+        finally:
+            b._pool_obj.stop_all()
+
+    def test_boss_asks_when_there_is_no_request(self):
+        b, home = brain(lambda m: "ok")
+        try:
+            self.assertIn("কী কাজ", str(b._team("  ")))
+        finally:
+            if b._pool_obj is not None:
+                b._pool_obj.stop_all()
+
+
+if __name__ == "__main__":
+    unittest.main()

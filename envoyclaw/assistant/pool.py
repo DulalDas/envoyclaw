@@ -230,12 +230,14 @@ def split(chain, message, governor=None):
         data = parse_json_reply(raw)
     except (ProviderError, ValueError):
         return whole
-    jobs = []
+    jobs, seen = [], set()
     for j in (data.get("jobs") or [])[:5]:
         if not isinstance(j, dict):
             continue
         req = (j.get("request") or "").strip()
-        if req:
+        key = " ".join(req.lower().split())
+        if req and key not in seen:
+            seen.add(key)
             jobs.append(((j.get("title") or "কাজ").strip()[:40], req[:1500]))
     return jobs or whole
 
