@@ -100,6 +100,15 @@ class BossTeamTest(unittest.TestCase):
         finally:
             b._pool_obj.stop_all()
 
+    def test_a_plain_job_reaches_a_real_tool(self):
+        b, home = brain(lambda m: '{"steps": []}')
+        steps = b._job_fallback("SEO audit for https://calculatr.in")
+        self.assertEqual([tuple(x) for x in steps],
+                         [("audit", "https://calculatr.in")])
+        steps = b._job_fallback("loadbro.net er speed dekho")
+        self.assertEqual([tuple(x) for x in steps], [("health", "loadbro.net")])
+        self.assertIsNone(b._job_fallback("kemon acho bhai"))
+
     def test_boss_asks_when_there_is_no_request(self):
         b, home = brain(lambda m: "ok")
         try:

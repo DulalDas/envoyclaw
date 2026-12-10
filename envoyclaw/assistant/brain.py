@@ -952,6 +952,10 @@ class Brain:
                 if t not in ("team", "queue", "build"):
                     inner.append((t, a))
             steps = inner
+        if not steps:
+            # A plain job ("SEO audit for <url>") must still reach a real
+            # tool, or the worker answers with nothing measured.
+            steps = self._job_fallback(request)
         if steps:
             results = router_mod.run_steps(self.registry, steps)
             if results:
@@ -971,6 +975,25 @@ class Brain:
                              max_tokens=self._cfg.get("chat_max_tokens", 600),
                              kind="analysis")
         return guard.sane_model_text(out) or ""
+
+    JOB_TOOLS = ((re.compile(r"(?i)\baudit\b|\bseo\b"), "audit"),
+                 (re.compile(r"(?i)\bspeed\b|\bhealth\b|\bssl\b|\bup\b"),
+                  "health"))
+
+    def _job_fallback(self, request):
+        """No routed step: read the job's own words and use the obvious
+        read-only tool for the site it names."""
+        m = re.search(r"(?i)(https?://\S+|\b[a-z0-9-]+\.[a-z]{2,10}\b)",
+                      request)
+        if not m:
+            return None
+        target = m.group(1).rstrip(".,)")
+        for rx, tool in self.JOB_TOOLS:
+            if rx.search(request):
+                steps = router_mod.Steps()
+                steps.append((tool, target))
+                return steps
+        return None
 
     def _queue_line(self, arg=""):
         return self.pool().queue.line()

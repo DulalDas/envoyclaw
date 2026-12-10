@@ -205,7 +205,10 @@ SPLIT_PROMPT = """You split one request from the owner of a personal
 assistant into independent jobs for workers. Reply with ONE JSON object:
 {"jobs": [{"title": "<3 words>", "request": "<one self-contained job>"}]}
 Rules: 1 to 5 jobs. Every job must stand alone (a worker sees only its own
-request, not the others). Do not invent work he did not ask for. If the
+request, not the others). If he names several sites or several different
+tasks, make one job per site or per task, and put the site's URL or name
+and the tool he wants in that job (for example "SEO audit for
+https://calculatr.in"). Do not invent work he did not ask for. If the
 request is one simple thing, reply one job. His request:
 %(message)s"""
 
