@@ -213,26 +213,48 @@ request is one simple thing, reply one job. His request:
 %(message)s"""
 
 
-def split(chain, message, governor=None):
+def one_per_site(message, targets):
+    """Deterministic split: one job per named site, each job carrying the
+    owner's own words for that one site only."""
+    import re as _re
+    jobs = []
+    for t in targets:
+        req = message
+        for other in targets:
+            if other == t:
+                continue
+            req = _re.sub(r"(?i)https?://(?:www\.)?%s\S*|\b(?:www\.)?%s\b"
+                          % (_re.escape(other), _re.escape(other)), " ", req)
+        req = _re.sub(r"(?i)(?:\s*\b(?:ar|aar|ebong|and|plus)\b\s*)+", " ", req)
+        req = _re.sub(r"\s*,\s*", " ", req)
+        req = " ".join(req.split())
+        jobs.append((t[:40], req or t))
+    return jobs
+
+
+def split(chain, message, governor=None, targets=None):
     """Return [(title, request)] for a message. One job on any doubt."""
     from ..providers import ProviderError, parse_json_reply
     whole = [("কাজ", message.strip())]
     if not message.strip():
         return whole
     try:
+        targets = [t for t in (targets or []) if t]
+        prompt = SPLIT_PROMPT % {"message": message[:1500]}
+        if len(targets) >= 2:
+            prompt += ("\n\nHis message names %d different sites: %s. Reply"
+                       " with exactly %d jobs, one per site." % (
+                           len(targets), ", ".join(targets), len(targets)))
         if governor is not None:
             with governor:
-                raw = chain.chat([{"role": "user", "content":
-                                   SPLIT_PROMPT % {
-                                       "message": message[:1500]}}],
+                raw = chain.chat([{"role": "user", "content": prompt}],
                                  max_tokens=400)
         else:
-            raw = chain.chat([{"role": "user", "content":
-                               SPLIT_PROMPT % {"message": message[:1500]}}],
+            raw = chain.chat([{"role": "user", "content": prompt}],
                              max_tokens=400)
         data = parse_json_reply(raw)
     except (ProviderError, ValueError):
-        return whole
+        data = {}
     jobs, seen = [], set()
     for j in (data.get("jobs") or [])[:5]:
         if not isinstance(j, dict):
@@ -242,6 +264,10 @@ def split(chain, message, governor=None):
         if req and key not in seen:
             seen.add(key)
             jobs.append(((j.get("title") or "কাজ").strip()[:40], req[:1500]))
+    if len(targets) >= 2 and len(jobs) < len(targets):
+        # The model under-split a request that names several sites: one
+        # job per site, no model needed.
+        return one_per_site(message, targets)
     return jobs or whole
 
 

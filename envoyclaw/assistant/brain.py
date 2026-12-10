@@ -845,6 +845,11 @@ class Brain:
             auto = self._url_intent(text)
             if auto:
                 return auto
+            # He should never have to type a keyword to get work split:
+            # a request that names several sites or several tasks goes to
+            # the boss on its own.
+            if self._multi_parts(text):
+                return self._team(text)
             hist = self._hist.get(sender)
             words = list(router_mod.known_sites(self._cfg))
             if (not self._cfg.get("fast_chat", True)
@@ -976,6 +981,48 @@ class Brain:
                              kind="analysis")
         return guard.sane_model_text(out) or ""
 
+    @staticmethod
+    def _bare_host(value):
+        """One site, one name: loadbro.net, https://loadbro.net and
+        www.loadbro.net all count as the same target."""
+        v = (value or "").strip().lower()
+        v = re.sub(r"^[a-z]+://", "", v)
+        v = v.split("/")[0].split("?")[0]
+        return v[4:] if v.startswith("www.") else v
+
+    TASK_WORDS = re.compile(
+        r"(?i)\b(audit|seo|speed|health|backup|title|meta|screenshot|"
+        r"ranking|rank|gsc|check|fix|update|change)\b")
+    JOIN_WORDS = re.compile(r"(?i)\b(ar|aar|ebong|and|plus)\b|,")
+
+    def _targets(self, text):
+        """The distinct sites one message names, in the order he said them."""
+        low = (text or "").lower()
+        found = []
+        for m in re.finditer(
+                r"(?i)(https?://\S+|\b[a-z0-9-]+\.[a-z]{2,10}\b)", text):
+            host = self._bare_host(m.group(1))
+            if host and host not in found:
+                found.append(host)
+        for name, url in router_mod.known_sites(self._cfg).items():
+            if re.search(r"(?i)\b%s\b" % re.escape(name), low):
+                host = self._bare_host(url or name)
+                if host and host not in found:
+                    found.append(host)
+        return found
+
+    def _multi_parts(self, text):
+        """True when one message clearly carries more than one job: two
+        named sites, or two different tasks joined together. A plain
+        one-line question stays one message and is answered as before."""
+        low = (text or "").lower()
+        if len(low.split()) < 3:
+            return False
+        if len(self._targets(text)) >= 2:
+            return True
+        tasks = {w.lower() for w in self.TASK_WORDS.findall(low)}
+        return bool(len(tasks) >= 2 and self.JOIN_WORDS.search(low))
+
     JOB_TOOLS = ((re.compile(r"(?i)\baudit\b|\bseo\b"), "audit"),
                  (re.compile(r"(?i)\bspeed\b|\bhealth\b|\bssl\b|\bup\b"),
                   "health"))
@@ -1017,7 +1064,9 @@ class Brain:
             if len(self._split_msgs) > 200:
                 self._split_msgs = {mid}
         pool = self.pool()
-        jobs = pool_mod.split(self._model(), request, pool.governor)
+        targets = self._targets(request)
+        jobs = pool_mod.split(self._model(), request, pool.governor,
+                              targets=targets if len(targets) >= 2 else None)
         ids = [pool.queue.add(req, title) for title, req in jobs]
         self._notify("%dটি কাজে ভাগ করেছি, %d জন worker শুরু করছে। %s"
                      % (len(ids), pool.running(), pool.queue.line()))

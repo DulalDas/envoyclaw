@@ -132,6 +132,19 @@ class SplitJoinTest(unittest.TestCase):
         self.assertEqual(pool.split(C(), "sob dekho"),
                          [("site", "check a"), ("seo", "audit b")])
 
+    def test_split_makes_one_job_per_named_site(self):
+        class One:
+            def chat(self, messages, max_tokens=0):
+                return ('{"jobs": [{"title": "all", "request": "seo audit"}]}')
+        jobs = pool.split(One(), "calculatr.in ar pnrsathi.in ar loadbro.net"
+                          " tinta site er SEO audit koro",
+                          targets=["calculatr.in", "pnrsathi.in",
+                                   "loadbro.net"])
+        self.assertEqual([t for t, _ in jobs],
+                         ["calculatr.in", "pnrsathi.in", "loadbro.net"])
+        self.assertIn("loadbro.net", jobs[2][1])
+        self.assertNotIn("calculatr.in", jobs[2][1])
+
     def test_join_names_the_failure(self):
         class C:
             def chat(self, messages, max_tokens=0):
