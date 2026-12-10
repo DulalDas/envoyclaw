@@ -227,6 +227,9 @@ class Brain:
         self._build_hb = None  # last stage report
         self._pool_obj = None  # boss + ten workers, started on first use
         self._worker_ctx = threading.local()
+        self._msg_id = 0          # one id per inbound message
+        self._split_msgs = set()  # a message is split once, whoever asks
+        self._split_lock = threading.Lock()
         self._notifier = None  # fn(text_or_Reply); the daemon sets it
         self._pending_notices = []  # said before a notifier existed
         self._build_state = None  # {"stage": ..., "started": ...}
@@ -354,6 +357,8 @@ class Brain:
             return self.gscconnect.handle_redirect(sender, text)
         self._fb = {"tools": [], "model": False}
         self._owner_key = sender
+        with self._split_lock:
+            self._msg_id += 1  # every message gets its own id
         self._lang = ("banglish" if self.registry.route(text)[0]
                       else guard.language(text))
         if policy.refuse(text):
@@ -979,6 +984,15 @@ class Brain:
             return "কী কাজ করতে হবে, এক লাইনে বলো।"
         if getattr(self._worker_ctx, "busy", False):
             return "এটা worker-এর ভেতরের কাজ, আবার ভাগ করা যাবে না।"
+        # Structural cap: one message is split once, whatever path asks
+        # again (a re-entry bug cannot multiply jobs).
+        with self._split_lock:
+            mid = self._msg_id
+            if mid in self._split_msgs:
+                return "এই মেসেজটা একবারই ভাগ হয়েছে; সারিটা দেখতে 'queue' লিখো।"
+            self._split_msgs.add(mid)
+            if len(self._split_msgs) > 200:
+                self._split_msgs = {mid}
         pool = self.pool()
         jobs = pool_mod.split(self._model(), request, pool.governor)
         ids = [pool.queue.add(req, title) for title, req in jobs]

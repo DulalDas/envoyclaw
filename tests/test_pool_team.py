@@ -79,6 +79,27 @@ class BossTeamTest(unittest.TestCase):
         finally:
             b._pool_obj.stop_all()
 
+    def test_one_message_is_split_only_once(self):
+        splits = []
+
+        def model(messages):
+            text = messages[-1]["content"]
+            if '"jobs"' in text:
+                splits.append(1)
+                return '{"jobs": [{"title": "ek", "request": "do a"}]}'
+            return "\u09a0\u09bf\u0995 \u0986\u099b\u09c7\u0964"
+
+        b, home = brain(model)
+        try:
+            b._job_answer = lambda req: "fine"
+            b._msg_id = 7
+            b._team("kaj koro")
+            again = str(b._team("kaj koro"))
+            self.assertEqual(len(splits), 1)
+            self.assertIn("\u098f\u0995\u09ac\u09be\u09b0\u0987", again)
+        finally:
+            b._pool_obj.stop_all()
+
     def test_boss_asks_when_there_is_no_request(self):
         b, home = brain(lambda m: "ok")
         try:
