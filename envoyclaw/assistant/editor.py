@@ -197,6 +197,21 @@ class Editor:
         with open(self._file(rec["id"]), "w", encoding="utf-8") as f:
             json.dump(rec, f)
 
+    def _log(self, action, rec):
+        """Append-only record of what actually happened to his site. It
+        survives the JSON record being lost, and 'edits' shows the tail of
+        it, so every applied change is visible to him."""
+        line = "%s %-11s %s %s/%s :: %s" % (
+            time.strftime("%Y-%m-%d %H:%M:%S"), action, rec.get("id"),
+            rec.get("site", rec.get("kind", "?")), rec.get("path", "-"),
+            (rec.get("instruction") or "")[:120])
+        try:
+            with open(os.path.join(self.home, "edit-log.txt"), "a",
+                      encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
     def has_pending(self, eid):
         try:
             return self._load(eid)["status"] == "pending"
@@ -354,10 +369,12 @@ class Editor:
                     % rec["id"]
             rec["status"] = "failed"
             self._save(rec)
+            self._log("failed", rec)
             return "change %s হয়নি (%s); %s।" % (eid, e, back)
         rec["status"] = "applied"
         rec["applied"] = time.time()
         self._save(rec)
+        self._log("applied", rec)
         return ("%s প্রয়োগ হয়েছে %s/%s-এ, যাচাইও করেছি। backup রেখে দিয়েছি। 'rollback %s' দিলে ফিরে যাবে।" % (eid, rec["site"], rec["path"],
                                               eid))
 
@@ -381,6 +398,7 @@ class Editor:
         be.write(rec["path"], rec["old"])
         rec["status"] = "rolled_back"
         self._save(rec)
+        self._log("rolled_back", rec)
         return "%s ফিরিয়ে নিলাম: %s/%s আগের মতোই আছে।" % (
             eid, rec["site"], rec["path"])
 
@@ -393,4 +411,13 @@ class Editor:
                     r["id"], r["status"],
                     ("%s/%s" % (r["site"], r["path"])) if "site" in r
                     else r.get("kind", "?")))
-        return "\n".join(out) or "এখনও কোনো edit হয়নি।"
+        text = "\n".join(out) or "\u098f\u0996\u09a8\u0993 \u0995\u09cb\u09a8\u09cb edit \u09b9\u09df\u09a8\u09bf\u0964"
+        log = os.path.join(self.home, "edit-log.txt")
+        try:
+            with open(log, encoding="utf-8") as f:
+                last = f.read().strip().splitlines()[-5:]
+        except OSError:
+            last = []
+        if last:
+            text += "\n\n\u09b6\u09c7\u09b7 \u0995\u09df\u099f\u09be \u0995\u09be\u099c (log):\n" + "\n".join(last)
+        return text

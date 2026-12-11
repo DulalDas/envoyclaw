@@ -56,6 +56,21 @@ class EditorTest(unittest.TestCase):
         self.assertIn("ফিরিয়ে নিলাম", ed.rollback(eid))
         self.assertEqual(read(root), OLD)
 
+    def test_every_applied_change_is_logged(self):
+        ed, root = setup()
+        eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
+        ed.apply(eid)
+        log = open(os.path.join(ed.home, "edit-log.txt"),
+                   encoding="utf-8").read()
+        self.assertIn(eid, log)
+        self.assertIn("applied", log)
+        self.assertIn("demo/index.html", log)
+        self.assertIn(eid, ed.list())
+        ed.rollback(eid)
+        log = open(os.path.join(ed.home, "edit-log.txt"),
+                   encoding="utf-8").read()
+        self.assertIn("rolled_back", log)
+
     def test_auto_restore_when_site_down(self):
         ed, root = setup(url_ok=False)
         eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
