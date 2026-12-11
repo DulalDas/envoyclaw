@@ -90,8 +90,10 @@ class SaneTextTest(unittest.TestCase):
             def chat(self, m, max_tokens=0):
                 return "}{"
         res = [("health", "u", "u is up", None)]
-        self.assertEqual(router.synthesize(C(), "u?", res),
-                         "## health u\nu is up")
+        out = router.synthesize(C(), "u?", res)
+        self.assertTrue(out.startswith(router.BENGALI_LEAD), out)
+        self.assertNotIn("## health", out)
+        self.assertIn("u is up", out)
 
 
 class BuildStartTest(unittest.TestCase):

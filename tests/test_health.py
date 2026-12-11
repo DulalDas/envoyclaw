@@ -37,6 +37,23 @@ class HealthTest(unittest.TestCase):
         self.assertIn("404 https://x.test/bad", links[0])
         self.assertEqual(links[1], "SOON")
 
+    def test_format_rows_is_bengali(self):
+        rows = [("status", "200", "OK"),
+                ("response time", "0.10s", "OK"),
+                ("ssl", "60 days left (CA)", "OK"),
+                ("security headers", "missing: x-frame-options", "NOTE"),
+                ("security headers", "all present", "OK"),
+                ("robots.txt", "found", "OK"),
+                ("links (sample of 15)", "none broken", "OK")]
+        out = health.format_rows("https://x.test", rows)
+        for english in ("Health check", "Verdict", "needs attention",
+                        "healthy", "days left", "missing", "all present",
+                        "none broken", "found"):
+            self.assertNotIn(english, out)
+        self.assertIn("\u09b9\u09c7\u09b2\u09a5 \u099a\u09c7\u0995", out)
+        self.assertIn("\u09b0\u09be\u09df:", out)
+        self.assertIn("https://x.test", out)
+
     def test_down_and_expiring_cert(self):
         rows = health.check("https://d.test", fetch_fn=fake({}).__class__(
             lambda *a, **k: (0, {}, b"", 1.0)) if False else
@@ -49,7 +66,7 @@ class HealthTest(unittest.TestCase):
         self.assertEqual(rows["ssl"], "URGENT")
         out = health.format_rows("https://e.test", health.check(
             "https://e.test", fetch_fn=fake(t), cert_fn=lambda h: (5, "CA")))
-        self.assertIn("needs attention", out)
+        self.assertIn("\u09a8\u099c\u09b0 \u09a6\u09bf\u09a4\u09c7 \u09b9\u09ac\u09c7", out)
 
     def test_private_host_refused(self):
         from envoyclaw.assistant.seo import SeoError

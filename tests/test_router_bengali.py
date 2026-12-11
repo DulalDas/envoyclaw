@@ -47,8 +47,22 @@ class SynthesizeBengaliTest(unittest.TestCase):
         class Bad:
             def chat(self, messages, max_tokens=0):
                 return "}{"
-        self.assertEqual(router.synthesize(Bad(), "u?", RES),
-                         "## seo emi\nKeyword ideas for online calculator")
+        out = router.synthesize(Bad(), "u?", RES)
+        self.assertTrue(out.startswith(router.BENGALI_LEAD), out)
+        self.assertIn("Keyword ideas for online calculator", out)
+        self.assertNotIn("## seo", out)
+
+    def test_tool_heading_never_reaches_him(self):
+        c = Chain(["## gh repos\n\u09b0\u09bf\u09aa\u09cb:\n- DulalDas/envoyclaw"])
+        out = router.synthesize(c, "github a ki ki repo ache", RES)
+        self.assertNotIn("## gh", out)
+        self.assertIn("DulalDas/envoyclaw", out)
+
+    def test_strip_headings_keeps_normal_lines(self):
+        self.assertEqual(router.strip_headings("## gh repos\n\u09b0\u09bf\u09aa\u09cb"),
+                         "\u09b0\u09bf\u09aa\u09cb")
+        self.assertEqual(router.strip_headings("## \u0995\u09be\u099c (done)\nx"),
+                         "## \u0995\u09be\u099c (done)\nx")
 
     def test_router_sends_idea_requests_to_chat(self):
         self.assertIn("ideas, suggestions, a plan", router.ROUTER_PROMPT)

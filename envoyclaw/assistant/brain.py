@@ -1651,7 +1651,8 @@ class Brain:
         if any(t in router_mod.PREVIEW_TOOLS or txt.startswith("PREVIEW")
                or getattr(r, "raw", False)
                for t, _, txt, r in results):
-            answer = "\n\n".join(txt for _, _, txt, _ in results)
+            answer = "\n\n".join(router_mod.strip_headings(txt)
+                                  for _, _, txt, _ in results)
         else:
             answer = router_mod.synthesize(
                 chain, text, results,

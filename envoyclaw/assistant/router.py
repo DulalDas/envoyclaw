@@ -226,12 +226,32 @@ BENGALI_RETRY = ("\n\nIMPORTANT: that answer was not in Bengali script. Write "
                  "keeping every number, URL and keyword exactly as it is.")
 
 
+def strip_headings(text):
+    """Drop the "## <tool> <arg>" line that sits above tool output: he
+    should see the finding, never our internal tool name."""
+    import re as _re
+    names = set(ALLOWED) | {"health", "speed", "study", "build", "queue",
+                            "repos", "issues", "prs", "ci"}
+    tools = "|".join(_re.escape(k) for k in sorted(names, key=len,
+                                                  reverse=True))
+    if not tools:
+        return text
+    keep = []
+    for line in (text or "").splitlines():
+        if _re.match(r"^#{1,3}\s+(?:%s)\b" % tools, line.strip(), _re.I):
+            continue
+        keep.append(line)
+    return "\n".join(keep).strip()
+
+
 def synthesize(chain, message, results, extra=""):
     """Write the answer from tool results, in Bengali script. A Latin
     answer is asked for again once, then led with a Bengali line so he
-    never gets an English reply as the whole answer."""
+    never gets an English reply as the whole answer. Tool names stay out
+    of the answer, and a failed model call never dumps bare English."""
     blob = "\n\n".join("## %s %s\n%s" % (t, a, txt[:3000])
                        for t, a, txt, _ in results)
+    plain = "\n\n".join(strip_headings(txt)[:3000] for _, _, txt, _ in results)
     from .guard import sane_model_text, latin_prose
     prompt = SYNTH_PROMPT % {"message": message[:1500], "results": blob} \
         + extra
@@ -240,10 +260,13 @@ def synthesize(chain, message, results, extra=""):
             out = chat_kind(chain, "answer", [{
                 "role": "user", "content": prompt}], max_tokens=900)
         except ProviderError:
-            return blob  # still useful: raw tool output beats nothing
+            # Still useful, but in a Bengali frame: never a bare English
+            # dump as his whole answer.
+            return BENGALI_LEAD + plain
         text = sane_model_text(out)
         if text is None:
-            return blob  # the model failed, not the language
+            return BENGALI_LEAD + plain
+        text = strip_headings(text)
         if not latin_prose(text):
             return text
         if attempt == 0:

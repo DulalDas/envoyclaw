@@ -5,6 +5,7 @@ Read-only, one page, public hosts only (same guard as the SEO audit).
 Standard library only.
 """
 
+import re
 import socket
 import ssl
 import time
@@ -129,11 +130,54 @@ def check(url, fetch_fn=None, cert_fn=None, now=None):
     return rows
 
 
+ROW_BN = {"status": "\u09b8\u09cd\u099f\u09cd\u09af\u09be\u099f\u09be\u09b8",
+          "response time": "\u09b0\u09c7\u09b8\u09aa\u09a8\u09cd\u09b8 \u099f\u09be\u0987\u09ae",
+          "ssl": "SSL",
+          "security headers": "\u09b8\u09bf\u0995\u09bf\u0989\u09b0\u09bf\u099f\u09bf \u09b9\u09c7\u09a1\u09be\u09b0"}
+VERDICT_BN = {"OK": "\u09a0\u09bf\u0995", "NOTE": "\u0996\u09c7\u09df\u09be\u09b2",
+              "SOON": "\u09b6\u09bf\u0997\u0997\u09bf\u09b0",
+              "URGENT": "\u099c\u09b0\u09c1\u09b0\u09bf"}
+VALUE_BN = (
+    ("no response (down or blocked)",
+     "\u09b8\u09be\u09dc\u09be \u09a6\u09bf\u099a\u09cd\u099b\u09c7 \u09a8\u09be (\u09a1\u09be\u0989\u09a8 \u09ac\u09be \u09ac\u09cd\u09b2\u0995\u09a1)"),
+    ("all present", "\u09b8\u09ac \u0986\u099b\u09c7"),
+    ("broken:", "\u09ad\u09be\u0999\u09be:"),
+    ("certificate could not be verified",
+     "\u09b8\u09be\u09b0\u09cd\u099f\u09bf\u09ab\u09bf\u0995\u09c7\u099f \u09af\u09be\u099a\u09be\u0987 \u0995\u09b0\u09be \u09af\u09be\u09df\u09a8\u09bf"),
+    ("page is served over plain http",
+     "\u09aa\u09c7\u099c\u099f\u09be \u09aa\u09cd\u09b2\u09c7\u0987\u09a8 http-\u09a4\u09c7 \u099a\u09b2\u099b\u09c7"),
+    ("days left", "\u09a6\u09bf\u09a8 \u09ac\u09be\u0995\u09bf"),
+    ("missing:", "\u09a8\u09c7\u0987:"),
+    ("missing", "\u09a8\u09c7\u0987"),
+    ("found", "\u0986\u099b\u09c7"),
+    ("none broken", "\u0995\u09cb\u09a8\u09cb\u099f\u09be \u09ad\u09be\u0999\u09be \u09a8\u09c7\u0987"),
+)
+
+
+def _row_name(name):
+    if name in ROW_BN:
+        return ROW_BN[name]
+    m = re.match(r"links \(sample of (\d+)\)", name)
+    if m:
+        return "\u09b2\u09bf\u0999\u09cd\u0995 (%s\u099f\u09be\u09b0 \u09a8\u09ae\u09c1\u09a8\u09be)" % m.group(1)
+    return name
+
+
+def _row_value(text):
+    out = str(text)
+    for en, bn in VALUE_BN:
+        out = out.replace(en, bn)
+    return out
+
+
 def format_rows(url, rows):
-    lines = ["Health check: %s" % url]
+    """Bengali rendering: he reads Bangla, so no English labels here."""
+    lines = ["\u09b9\u09c7\u09b2\u09a5 \u099a\u09c7\u0995: %s" % url]
     for name, res, v in rows:
-        lines.append("[%s] %s: %s" % (v, name, res))
+        lines.append("[%s] %s: %s" % (VERDICT_BN.get(v, v), _row_name(name),
+                                      _row_value(res)))
     worst = [r for r in rows if r[2] in ("URGENT", "SOON")]
-    lines.append("Verdict: " + ("needs attention (%d item(s))" % len(worst)
-                                if worst else "healthy"))
+    lines.append("\u09b0\u09be\u09df: " + (
+        "%d\u099f\u09be \u099c\u09be\u09df\u0997\u09be\u09df \u09a8\u099c\u09b0 \u09a6\u09bf\u09a4\u09c7 \u09b9\u09ac\u09c7" % len(worst)
+        if worst else "\u09b8\u09ac \u09a0\u09bf\u0995"))
     return "\n".join(lines)

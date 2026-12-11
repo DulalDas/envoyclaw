@@ -381,8 +381,10 @@ class ModelFailureTest(unittest.TestCase):
             def chat(self, m, max_tokens=0):
                 return '{"x": 1}'
         res = [("health", "u", "u is up (200)", None)]
-        self.assertEqual(router.synthesize(Chain(), "u thik?", res),
-                         "## health u\nu is up (200)")
+        out = router.synthesize(Chain(), "u thik?", res)
+        self.assertTrue(out.startswith(router.BENGALI_LEAD), out)
+        self.assertNotIn("## health", out)
+        self.assertIn("u is up (200)", out)
 
 
 class AddressTest(unittest.TestCase):
