@@ -45,7 +45,10 @@ def sha(text):
 
 
 def safe_path(path):
-    p = posixpath.normpath(path.strip().lstrip("/"))
+    raw = (path or "").strip()
+    if raw.startswith("/") or raw.startswith("\\"):
+        raise EditError("\u098f\u0987 path \u099a\u09b2\u09ac\u09c7 \u09a8\u09be: %s" % path)
+    p = posixpath.normpath(raw)
     if (not p or p.startswith("..") or "\x00" in p or p == "."
             or any(seg.startswith(".ht") for seg in p.split("/"))
             or p.startswith(".")):
@@ -99,7 +102,11 @@ class CpanelBackend:
             raise EditError("cPanel-এ কল হয়নি: %s" % type(e).__name__)
 
     def _split(self, path):
-        full = posixpath.join(self.docroot, path)
+        full = posixpath.normpath(posixpath.join(self.docroot, path))
+        # The cPanel token reaches the whole account, so the docroot check
+        # is the only thing keeping him out of the other sites.
+        if not full.startswith(self.docroot + "/"):
+            raise EditError("path \u09b8\u09be\u0987\u099f\u09c7\u09b0 \u09ab\u09cb\u09b2\u09cd\u09a1\u09be\u09b0\u09c7\u09b0 \u09ac\u09be\u0987\u09b0\u09c7 \u09af\u09be\u099a\u09cd\u099b\u09c7: %s" % path)
         return posixpath.dirname(full), posixpath.basename(full)
 
     def read(self, path):
@@ -153,11 +160,69 @@ def url_ok(url, opener=None):
         return False
 
 
+DIFF_WIDTH = 120
+LONG_LINE = 200
+
+
+def _wrap(line, width=DIFF_WIDTH):
+    """No 7 KB line in a Telegram reply: wrap it, keeping its diff mark."""
+    if len(line) <= width:
+        return [line]
+    mark = line[0] if line[:1] in "+- " else ""
+    body = line[1:] if mark else line
+    out = []
+    while body:
+        part, body = body[:width - 1], body[width - 1:]
+        out.append(mark + part)
+    return out
+
+
+def _changed_pair(a, b, ctx=40, maxmid=300):
+    """A long line replaced by a nearly identical long line (every
+    calculatr page is one minified line): show only the changed part."""
+    p = 0
+    while p < min(len(a), len(b)) and a[p] == b[p]:
+        p += 1
+    s = 0
+    while s < (min(len(a), len(b)) - p) and a[-1 - s] == b[-1 - s]:
+        s += 1
+    head = a[max(0, p - ctx):p]
+    tail = a[len(a) - s:len(a) - s + ctx] if s else ""
+    old_mid = a[p:len(a) - s] if s else a[p:]
+    new_mid = b[p:len(b) - s] if s else b[p:]
+
+    def clip(x):
+        return x if len(x) <= maxmid else x[:maxmid] + "\u2026"
+
+    return ["- \u2026" + head + clip(old_mid) + tail + "\u2026",
+            "+ \u2026" + head + clip(new_mid) + tail + "\u2026"]
+
+
 def make_diff(old, new, path):
     d = list(difflib.unified_diff(old.splitlines(), new.splitlines(),
                                   "a/" + path, "b/" + path, lineterm="",
                                   n=2))
-    return d
+    out = []
+    i = 0
+    while i < len(d):
+        ln = d[i]
+        nxt = d[i + 1] if i + 1 < len(d) else ""
+        if (ln.startswith("-") and not ln.startswith("---")
+                and nxt.startswith("+") and not nxt.startswith("+++")
+                and (len(ln) > LONG_LINE or len(nxt) > LONG_LINE)):
+            out.extend(_changed_pair(ln[1:], nxt[1:]))
+            i += 2
+            continue
+        if ln.startswith(("--- ", "+++ ", "@@")):
+            out.append(ln)
+        elif ln[:1] in (" ", "") and len(ln) > LONG_LINE:
+            # an unchanged minified line is not the change: do not spend
+            # the reply showing it
+            out.append("  \u2026 %d chars unchanged \u2026" % (len(ln) - 1))
+        else:
+            out.extend(_wrap(ln))
+        i += 1
+    return out
 
 
 def clean_model_file(reply):

@@ -71,6 +71,52 @@ class EditorTest(unittest.TestCase):
                    encoding="utf-8").read()
         self.assertIn("rolled_back", log)
 
+    def test_cpanel_path_stays_inside_the_docroot(self):
+        be = editor.CpanelBackend(
+            "h", "u", "t", "/home/u/calculatr.in",
+            http=lambda url, data=None: {"status": 1,
+                                         "data": {"content": "x"}})
+        self.assertEqual(be._split("about.php"),
+                         ("/home/u/calculatr.in", "about.php"))
+        self.assertEqual(be._split("sub/a.php"),
+                         ("/home/u/calculatr.in/sub", "a.php"))
+        for bad in ("../bharsha.online/index.php", "a/../../x.php"):
+            with self.assertRaises(editor.EditError):
+                be._split(bad)
+
+    def test_absolute_path_is_refused(self):
+        for bad in ("/home/memewala/bharsha.online/index.php",
+                    "/etc/passwd.html"):
+            with self.assertRaises(editor.EditError):
+                editor.safe_path(bad)
+
+    def test_a_cpanel_site_cannot_reach_another_site(self):
+        calls = []
+
+        def http(url, data=None):
+            calls.append(url)
+            return {"status": 0}
+
+        cfg = {"sites": {"calculatr.in": {
+            "backend": "cpanel", "host": "h", "user": "u",
+            "token_env": "TOK", "docroot": "/home/u/calculatr.in"}}}
+        ed = editor.Editor(
+            tempfile.mkdtemp(), cfg, chain=Chain(NEW),
+            backend_factory=lambda c: editor.CpanelBackend(
+                "h", "u", "t", c["docroot"], http=http))
+        with self.assertRaises(editor.EditError):
+            ed.propose("calculatr.in ../bharsha.online/index.php :: x")
+        self.assertEqual(calls, [])
+
+    def test_a_minified_one_line_change_reads_as_the_change(self):
+        old = "<html><body>" + "x" * 3000 + "END</body></html>"
+        new = old.replace("END", "<p>Last updated: December 2026</p>END")
+        diff = editor.make_diff(old, new, "about.php")
+        text = "\n".join(diff)
+        self.assertIn("Last updated: December 2026", text)
+        self.assertLess(max(len(l) for l in diff), 200)
+        self.assertLess(len(text), 900)
+
     def test_auto_restore_when_site_down(self):
         ed, root = setup(url_ok=False)
         eid = ed.propose("demo index.html :: t").split("change id ")[1][:8]
@@ -157,3 +203,15 @@ class BrainGuardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppendedLineDiffTest(unittest.TestCase):
+    def test_an_appended_line_is_not_buried_in_unchanged_text(self):
+        old = "".join('<div class="x%d">text %d</div>' % (i, i)
+                      for i in range(200)) + "\n"
+        new = old[:-1] + "<p>Last updated: December 2026</p>\n"
+        diff = editor.make_diff(old, new, "about-us.php")
+        body = "\n".join(diff)
+        self.assertIn("Last updated: December 2026", body)
+        self.assertTrue(all(len(l) < 200 for l in diff))
+        self.assertLess(len(body), 900)

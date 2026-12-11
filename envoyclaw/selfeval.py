@@ -36,6 +36,19 @@ Answer:
 """
 
 
+DIGITS = str.maketrans(
+    "\u09e6\u09e7\u09e8\u09e9\u09ea\u09eb\u09ec\u09ed\u09ee\u09ef"
+    "\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f",
+    "01234567890123456789")
+
+
+def ascii_digits(text):
+    """Bengali and Devanagari numerals to ASCII: a Bengali answer writes
+    \u09e6.\u09e6\u09ec where the tool wrote 0.06, and without this the
+    numbers look invented and he gets a pointless doubt caveat."""
+    return (text or "").translate(DIGITS)
+
+
 def _norm(n):
     return n.replace(",", "").rstrip(".")
 
@@ -43,10 +56,12 @@ def _norm(n):
 def unsupported_numbers(answer, evidence, request=""):
     """Numbers (2+ digits) in the answer that the evidence and the
     request never mention."""
-    seen = set(_norm(n) for n in NUM_RE.findall(evidence or ""))
-    seen |= set(_norm(n) for n in NUM_RE.findall(request or ""))
+    answer, evidence, request = (ascii_digits(answer), ascii_digits(evidence),
+                                ascii_digits(request))
+    seen = set(_norm(n) for n in NUM_RE.findall(evidence))
+    seen |= set(_norm(n) for n in NUM_RE.findall(request))
     bad = []
-    for n in NUM_RE.findall(answer or ""):
+    for n in NUM_RE.findall(answer):
         v = _norm(n)
         if len(v.replace(".", "")) >= 2 and v not in seen and v not in bad:
             bad.append(v)
@@ -60,7 +75,7 @@ def check(chain, request, evidence, answer, use_model=True):
     if bad:
         notes.append("these numbers are not in the tool output: "
                      + ", ".join(bad[:5]))
-    if evidence and not bad and re.search(r"\d", answer or ""):
+    if evidence and not bad and re.search(r"\d", ascii_digits(answer)):
         # Every number in the answer came from the tool output, so the
         # answer is measured: no doubt note, and no caveat on top of it.
         return ""
