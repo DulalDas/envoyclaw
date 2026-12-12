@@ -295,6 +295,12 @@ class Brain:
             "remove <url>: watch my sites, alerts and the morning briefing",
             self._monitor))
         self.registry.register(Capability(
+            "memory", "memory | memory <topic>: what I remember about you and "
+            "your work, and everything I hold", self._memory_view))
+        self.registry.register(Capability(
+            "history", "history [words]: search our past conversations",
+            self._history))
+        self.registry.register(Capability(
             "sites", "sites: list the sites and servers I know about",
             lambda a: self._sites_text()))
         self.registry.register(Capability(
@@ -441,11 +447,24 @@ class Brain:
                 "\u09b0\u09be \u09b9\u09df\u09a8\u09bf\u0964"
                 % (len(seen), ", ".join(sorted(seen)), known - len(seen)))
 
+    GSC_Q = re.compile(r"(?i)search console|\bgsc\b|crawled|not indexed")
+
     def handle(self, sender, text):
         reply = self._handle_inner(sender, text)
         reply = converse.enforce_address(reply, self.home)
         if getattr(reply, "raw", False):
             return reply
+        if self.GSC_Q.search(text or "") and self.gsc is None:
+            lead = ("Search Console \u09af\u09c1\u0995\u09cd\u09a4 "
+                    "\u09a8\u09c7\u0987, \u09a4\u09be\u0987 \u09a4"
+                    "\u09cb\u09ae\u09be\u09b0 \u09aa\u09cd\u09b0"
+                    "\u09aa\u09be\u09b0\u09cd\u099f\u09bf\u09b0 "
+                    "\u09a1\u09c7\u099f\u09be \u09a6\u09c7\u0996"
+                    "\u09bf\u09a8\u09bf\u0964")
+            if lead not in str(reply):
+                reply = Reply(lead + "\n\n" + str(reply),
+                              getattr(reply, "photo", None),
+                              getattr(reply, "voice", False))
         from ..channels import formatting
         numbered = formatting.number_lines(str(reply))
         if numbered != str(reply):
@@ -721,6 +740,62 @@ class Brain:
             return chain if chain.providers else None
         except Exception:
             return None
+
+    def _memory_view(self, arg):
+        """What it holds about him, and he can read it."""
+        q = (arg or "").strip()
+        if q:
+            hits = self.memory.recall(q) or []
+            if not hits:
+                return ("\u098f\u0987 \u09ac\u09bf\u09b7\u09df\u09c7 \u0995\u09bf"
+                        "\u099b\u09c1 \u09ae\u09a8\u09c7 \u09a8\u09c7\u0987 "
+                        "(%s)\u0964" % q[:60])
+            out = ["\u09ae\u09a8\u09c7 \u0986\u099b\u09c7:"]
+            for h in hits[:5]:
+                text = h.get("text") if isinstance(h, dict) else str(h)
+                out.append("\u2022 " + str(text)[:220])
+            return "\n".join(out)
+        topics = self.memory.topics()
+        if not topics:
+            return "\u098f\u0996\u09a8\u0993 \u09a4\u09cb\u09ae\u09be\u09b0 "\
+                   "\u09ac\u09bf\u09b7\u09df\u09c7 \u0995\u09bf\u099b\u09c1 "\
+                   "\u09ae\u09a8\u09c7 \u09b0\u09be\u0996\u09bf\u09a8\u09bf\u0964"
+        out = ["\u0986\u09ae\u09be\u09b0 \u09ae\u09a8\u09c7 \u0986\u099b\u09c7 "
+               "(%d\u099f\u09bf \u09ac\u09bf\u09b7\u09df):" % len(topics)]
+        for t in topics[:20]:
+            out.append("\u2022 " + t)
+        out.append("\u09aa\u09c1\u09b0\u09be\u099f\u09be \u09a6\u09c7\u0996\u09a4"
+                   "\u09c7 'memory <\u09ac\u09bf\u09b7\u09df>' \u09b2\u09bf\u0996"
+                   "\u09cb\u0964")
+        return "\n".join(out)
+
+    def _history(self, arg):
+        """Search our past conversations, newest first."""
+        q = (arg or "").strip()
+        try:
+            if q:
+                rows = self.learning.db.execute(
+                    "SELECT ts, request, reply FROM runs WHERE request LIKE ?"
+                    " OR reply LIKE ? ORDER BY ts DESC LIMIT 6",
+                    ("%" + q + "%", "%" + q + "%")).fetchall()
+            else:
+                rows = self.learning.db.execute(
+                    "SELECT ts, request, reply FROM runs ORDER BY ts DESC LIMIT 6"
+                ).fetchall()
+        except Exception:
+            return "\u09aa\u09c1\u09b0\u09a8\u09cb \u0995\u09a5\u09be \u09b6\u09cb\u09a7\u09be \u0995\u09b0\u09be \u0997\u09c7\u09b2 \u09a8\u09be\u0964"
+        if not rows:
+            return ("\u098f\u0987 \u09a8\u09bf\u09df\u09c7 \u0995\u09cb\u09a8"
+                    "\u09cb \u09aa\u09c1\u09b0\u09a8\u09cb \u0995\u09a5\u09be "
+                    "\u09aa\u09be\u0987\u09a8\u09bf (%s)\u0964" % q[:60])
+        out = ["\u09aa\u09c1\u09b0\u09a8\u09cb \u0995\u09a5\u09be\u09b0 "
+               "\u0996\u09cb\u0981\u099c\u09c7 %d\u099f\u09bf:" % len(rows)]
+        for ts, req, rep in rows:
+            when = time.strftime("%d %b %H:%M", time.localtime(ts))
+            out.append("\u2022 %s \u2014 %s \u2192 %s"
+                       % (when, str(req)[:70].replace("\n", " "),
+                          str(rep)[:90].replace("\n", " ")))
+        return "\n".join(out)
 
     def rate(self, sender, run_id, score):
         """Thumbs up/down on a run (button tap or typed emoji)."""
