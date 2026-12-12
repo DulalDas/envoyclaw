@@ -21,9 +21,10 @@ from collections import OrderedDict
 class Reply(str):
     """Text reply that can also carry a photo path for the channel."""
 
-    def __new__(cls, text, photo=None):
+    def __new__(cls, text, photo=None, voice=False):
         obj = str.__new__(cls, text)
         obj.photo = photo
+        obj.voice = voice
         return obj
 
 

@@ -18,6 +18,7 @@ import os
 import threading
 import time
 
+from .assistant import media as media_mod
 from .assistant.brain import Brain, is_owner
 from .channels import inbox, telegram, webhook, whatsapp
 from . import autoskill, consolidate, review, selfcheck, suggest
@@ -77,7 +78,8 @@ class Daemon:
                 reply = self.brain.handle("tg:%s" % user_id, text)
             except Exception as e:  # a bad message must never kill the daemon
                 reply = "Something went wrong handling that: %s" % e
-            self.tg_send(chat_id, reply)
+            self.tg_send(chat_id, reply,
+                         speak=media_mod.should_speak("text", text))
 
     def _typing(self, chat_id):
         if self.tg is None:
@@ -115,9 +117,41 @@ class Daemon:
                         "tg:%s" % user_id, kind, data, mime, caption)
             except Exception as e:
                 reply = "Could not handle that %s: %s" % (kind, e)
-            self.tg_send(chat_id, reply)
+            self.tg_send(chat_id, reply,
+                         speak=media_mod.should_speak(kind, caption or ""))
 
-    def tg_send(self, chat_id, text):
+    def _speak(self, chat_id, text):
+        """Send the reply as a spoken Bengali voice note.
+
+        Returns False when speech is unavailable, so the caller sends the
+        text instead: a missing voice note must never mean no answer.
+        """
+        said = str(text)
+        short = media_mod.speech_text(said)
+        trimmed = len(short) < len(said.strip())
+        try:
+            data, seconds = media_mod.speak(self.config, said)
+        except media_mod.MediaError as e:
+            print("[voice reply failed: %s]" % e)
+            return False
+        path = os.path.join(self.home, "voice-%d.ogg" % int(time.time()))
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+            if trimmed:  # the spoken version is shorter: send it all too
+                self.tg.send(chat_id, said)
+            self.tg.send_voice(chat_id, path, duration=seconds)
+        except (telegram.TelegramError, OSError) as e:
+            print("[voice send failed: %s]" % e)
+            return False
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return True
+
+    def tg_send(self, chat_id, text, speak=False):
         if self.tg is None:
             print("[telegram off] reply to %s: %s" % (chat_id, text))
             return
@@ -131,6 +165,8 @@ class Daemon:
                         os.remove(photo)
                     except OSError:
                         pass
+                return
+            if speak and self._speak(chat_id, text):
                 return
             buttons = None
             run_id = getattr(text, "run_id", None)

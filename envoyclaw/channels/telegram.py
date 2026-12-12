@@ -231,6 +231,33 @@ class TelegramClient:
         except (urllib.error.URLError, OSError) as e:
             raise TelegramError("sendPhoto: %s" % type(e).__name__)
 
+    def send_voice(self, chat_id, path, duration=0):
+        boundary = "----ec" + os.urandom(8).hex()
+        with open(path, "rb") as f:
+            data = f.read()
+        parts = []
+        for k, v in (("chat_id", str(chat_id)),
+                     ("duration", str(int(duration)))):
+            parts.append(("--%s\r\nContent-Disposition: form-data; "
+                          "name=\"%s\"\r\n\r\n%s\r\n"
+                          % (boundary, k, v)).encode("utf-8"))
+        parts.append(("--%s\r\nContent-Disposition: form-data; name="
+                      "\"voice\"; filename=\"reply.ogg\"\r\n"
+                      "Content-Type: audio/ogg\r\n\r\n"
+                      % boundary).encode())
+        parts.append(data)
+        parts.append(("\r\n--%s--\r\n" % boundary).encode())
+        req = urllib.request.Request(
+            self.api % (self.token, "sendVoice"), data=b"".join(parts),
+            headers={"Content-Type":
+                     "multipart/form-data; boundary=" + boundary})
+        try:
+            urllib.request.urlopen(req, timeout=60).read()
+        except urllib.error.HTTPError as e:
+            raise TelegramError("sendVoice: HTTP %s" % e.code)
+        except (urllib.error.URLError, OSError) as e:
+            raise TelegramError("sendVoice: %s" % type(e).__name__)
+
     def typing(self, chat_id):
         try:
             self.call("sendChatAction", {"chat_id": chat_id,

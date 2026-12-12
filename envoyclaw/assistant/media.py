@@ -17,6 +17,9 @@ Standard library only.
 import base64
 import json
 import os
+import re
+import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -106,3 +109,104 @@ def transcribe(cfg, data, mime, env=None, http=None):
     except (urllib.error.URLError, OSError, ValueError, KeyError,
             IndexError):
         raise MediaError("transcription failed")
+
+
+# --- voice out --------------------------------------------------------
+TTS_MODEL = "gemini-3.8-flash-tts"
+TTS_VOICE = "Kore"
+MAX_SPEECH_CHARS = 700
+SPEAK_WORDS = ("voice e", "voice-e", "voice kore", "voice reply",
+               "voice message", "voice note", "audio te", "audio-te",
+               "audio e", "shune bolo", "speak", "voice")
+
+
+def wants_speech(text):
+    """Did he ask for a spoken reply in a typed message?"""
+    low = (text or "").lower()
+    return any(w in low for w in SPEAK_WORDS)
+
+
+def should_speak(kind, text):
+    """A voice note is answered with voice; a typed question stays text
+    unless he asks for speech."""
+    return kind == "voice" or wants_speech(text)
+
+
+def speech_text(text):
+    """What to read aloud: no code blocks, no bare links, no markdown."""
+    t = re.sub(r"```.*?```", " \u0995\u09cb\u09a1 \u09ac\u09be\u09a6\u0964 ",
+               text or "", flags=re.S)
+    t = re.sub(r"https?://\S+", " \u09b2\u09bf\u0982\u0995\u0964 ", t)
+    t = re.sub(r"[*_`#>|]+", " ", t)
+    t = re.sub(r"\s*\n+\s*", "\u0964 ", t)
+    t = re.sub(r"\s{2,}", " ", t).strip(" \u0964")
+    return t[:MAX_SPEECH_CHARS]
+
+
+def pcm_to_ogg(pcm, rate=24000, bitrate="32k"):
+    """Raw 16-bit mono PCM from the TTS model into a Telegram voice note."""
+    src = out = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".pcm", delete=False) as f:
+            f.write(pcm)
+            src = f.name
+        out = src + ".ogg"
+        r = subprocess.run(["ffmpeg", "-y", "-f", "s16le", "-ar", str(rate),
+                            "-ac", "1", "-i", src, "-c:a", "libopus",
+                            "-b:a", bitrate, out],
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=60)
+        if r.returncode != 0:
+            raise MediaError("could not encode the audio")
+        with open(out, "rb") as f:
+            return f.read()
+    finally:
+        for p in (src, out):
+            if p:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+
+def speak(cfg, text, env=None, http=None, to_ogg=None):
+    """Bengali speech for a reply. Returns (ogg bytes, seconds).
+
+    Uses the same Gemini key as the rest of the media path, and raises
+    MediaError instead of returning silence so the caller can fall back
+    to text.
+    """
+    said = speech_text(text)
+    if not said:
+        raise MediaError("nothing to speak")
+    p = gemini_provider(cfg)
+    if p is None:
+        raise MediaError("voice replies need a Gemini provider in config")
+    env = os.environ if env is None else env
+    key = env.get(p.get("api_key_env", ""), "")
+    if not key:
+        raise MediaError("the Gemini key is not set on this machine")
+    body = json.dumps({
+        "contents": [{"parts": [{"text": said}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {
+                "prebuiltVoiceConfig": {"voiceName": TTS_VOICE}}}}}).encode()
+    req = urllib.request.Request(NATIVE % TTS_MODEL, data=body, headers={
+        "Content-Type": "application/json", "x-goog-api-key": key})
+    try:
+        if http:
+            out = http(req)
+        else:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                out = json.loads(r.read().decode())
+        pcm = base64.b64decode(
+            out["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+    except urllib.error.HTTPError as e:
+        raise MediaError("speech failed: HTTP %d" % e.code)
+    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError):
+        raise MediaError("speech failed")
+    if not pcm:
+        raise MediaError("speech came back empty")
+    encode = to_ogg or pcm_to_ogg
+    return encode(pcm), len(pcm) / float(24000 * 2)
