@@ -7,6 +7,7 @@ only numbers, brackets and arithmetic operators are accepted.
 """
 
 import ast
+import json
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 
@@ -171,16 +172,27 @@ def block(text):
             "\u09a8\u09be:\n" + "\n".join("- " + s["line"] for s in steps))
 
 
+def _has_number(answer, value):
+    """Is this exact number in the answer, not as part of a longer one?
+
+    "২৫৫৫২" must not pass for 2,552, and 360 must not pass for 3,600.
+    """
+    a = str(answer or "").translate(BN_DIGITS).replace(",", "")
+    for form in (fmt(value).replace(",", ""), str(Decimal(value).normalize())):
+        if not form:
+            continue
+        if re.search(r"(?<![\d.])" + re.escape(form) + r"(?![\d])", a):
+            return True
+    return False
+
+
 def verify(answer, text):
     """A correction line when the answer's number is not the computed one."""
     steps = steps_for(text)
     if not steps:
         return None
-    final = steps[-1]["value"]
-    a = str(answer or "").translate(BN_DIGITS).replace(",", "")
-    for form in (fmt(final).replace(",", ""), str(final.normalize())):
-        if form and form in a:
-            return None
+    if _has_number(answer, steps[-1]["value"]):
+        return None
     return ("\u0995\u09cb\u09a1\u09c7 \u09b9\u09bf\u09b8\u09be\u09ac "
             "\u0995\u09b0\u09b2\u09c7: " + "; ".join(s["line"] for s in steps)
             + "\u0964")
@@ -195,3 +207,59 @@ def capability(arg):
         return "%s = %s" % (expr, fmt(evaluate(expr)))
     except CalcError as e:
         return "\u09b9\u09bf\u09b8\u09be\u09ac\u099f\u09be \u09aa\u09be\u09b0\u09b2\u09be\u09ae \u09a8\u09be: %s" % e
+
+
+PLAN_PROMPT = """Turn the sums in this message into arithmetic expressions.
+Message: %(message)s
+
+Reply with JSON only: {"steps": [{"expr": "24+5", "label": "<what it is, in Bengali>"}]}
+One step per line of the calculation, in the order they are needed, at most
+five. Only numbers and + - * / %% ( ) in expr, no words, no units, no commas.
+If there is no arithmetic, reply {"steps": []}."""
+
+
+def looks_like_math(text):
+    """Enough numbers and a question that asks for a figure."""
+    t = str(text or "")
+    if len(numbers_in(t)) < 2:
+        return False
+    return bool(re.search(r"(?i)\bkoto\b|\bkitna\b|how much|how many|total"
+                          r"|\bmot\b|per month|per person|percent|%|taka"
+                          r"|dollar|\u099f\u09be\u0995\u09be|\u0995\u09a4", t))
+
+
+def plan_steps(chain, text, max_steps=5):
+    """Let the model name the expressions, let the code do the sums."""
+    try:
+        raw = chain.chat([{"role": "user", "content": PLAN_PROMPT % {
+            "message": str(text or "")[:800]}}], max_tokens=300, kind="router")
+        m = re.search(r"\{.*\}", str(raw), re.S)
+        data = json.loads(m.group(0)) if m else {}
+    except Exception:
+        return []
+    steps = []
+    for st in (data.get("steps") or [])[:max_steps]:
+        if not isinstance(st, dict):
+            continue
+        expr = str(st.get("expr") or "").strip()
+        if not expr:
+            continue
+        try:
+            value = evaluate(expr)
+        except CalcError:
+            continue
+        label = str(st.get("label") or "").strip()[:60]
+        steps.append({"expr": expr, "value": value,
+                      "line": ("%s: %s = %s" % (label, expr, fmt(value))
+                               if label else "%s = %s" % (expr, fmt(value)))})
+    return steps
+
+
+def verify_with(steps, answer):
+    """The computed numbers must be in the answer; append them if not."""
+    if not steps:
+        return None
+    if _has_number(answer, steps[-1]["value"]):
+        return None
+    return ("\u0995\u09cb\u09a1\u09c7 \u09b9\u09bf\u09b8\u09be\u09ac \u0995\u09b0\u09b2"
+            "\u09c7: " + "; ".join(s["line"] for s in steps) + "\u0964")

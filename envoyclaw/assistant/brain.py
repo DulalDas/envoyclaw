@@ -355,15 +355,105 @@ class Brain:
 
     # -- learning wrapper: corrections, ratings, run log ---------------------
 
+    # A question whose answer is a measured fact needs a measurement in
+    # this turn: the tool that produces it, or an honest "I cannot check".
+    LIVE_FACT = re.compile(
+        r"(?i)brishti|bristi|weather|tapmatra|temperature|forecast|"
+        r"pagespeed|page speed|speed score|score koto|ranking|rank koto|"
+        r"position koto|click koto|impression koto")
+
+    def _live_note(self, text, reply):
+        """A measured fact with no measurement behind it is called out."""
+        t = text or ""
+        if not self.LIVE_FACT.search(t):
+            return None
+        tools = self._fb.get("tools") or []
+        body = str(reply or "")
+        if re.search(r"(?i)weather|brishti|bristi|tapmatra|forecast", t):
+            if "research" in tools:
+                return None
+            return ("\u0986\u09ac\u09b9\u09be\u0993\u09df\u09be\u09b0 "
+                    "\u0996\u09ac\u09b0 \u0995\u09cb\u09a8\u09cb "
+                    "\u099f\u09c1\u09b2 \u09a5\u09c7\u0995\u09c7 "
+                    "\u0986\u09b8\u09c7\u09a8\u09bf, \u09a4\u09be\u0987 "
+                    "\u0986\u09a8\u09cd\u09a6\u09be\u099c\u09c7 "
+                    "\u09ac\u09b2\u09ac \u09a8\u09be\u0964 "
+                    "\u09ac\u09b2\u09b2\u09c7 \u098f\u0996\u09a8\u0987 "
+                    "\u0993\u09df\u09c7\u09ac \u09a5\u09c7\u0995\u09c7 "
+                    "\u09a6\u09c7\u0996\u09c7 \u099c\u09be\u09a8\u09be\u0987\u0964")
+        if re.search(r"(?i)pagespeed|page speed|speed score|score koto", t):
+            if "health" in tools:
+                return None
+            return ("\u09b8\u09be\u0987\u099f\u09c7\u09b0 "
+                    "\u09b8\u09cd\u0995\u09cb\u09b0\u099f\u09be "
+                    "\u0986\u09ae\u09bf \u098f\u0987 "
+                    "\u0989\u09a4\u09cd\u09a4\u09b0\u09c7 "
+                    "\u09ae\u09be\u09aa\u09bf\u09a8\u09bf; "
+                    "\u0989\u09aa\u09b0\u09c7\u09b0 "
+                    "\u0995\u09be\u09b0\u09a3\u0997\u09c1\u09b2\u09cb "
+                    "\u09b8\u09be\u09a7\u09be\u09b0\u09a3 "
+                    "\u09aa\u09b0\u09be\u09ae\u09b0\u09cd\u09b6, "
+                    "\u09a4\u09cb\u09ae\u09be\u09b0 "
+                    "\u09b8\u09be\u0987\u099f\u09c7\u09b0 "
+                    "\u09ae\u09be\u09aa\u09be \u0995\u09be\u09b0\u09a3 "
+                    "\u09a8\u09df\u0964 \u099a\u09be\u0987\u09b2\u09c7 "
+                    "\u098f\u0996\u09a8\u0987 \u09b8\u09cd\u09aa\u09bf"
+                    "\u09a1 \u09ae\u09c7\u09aa\u09c7 \u09a6\u09c7\u09ac\u0964")
+        return None
+
+    def _checked_note(self, reply):
+        """"All your sites are fine" only when all of them were checked."""
+        tools = self._fb.get("tools") or []
+        if "health" not in tools:
+            return None
+        known = len(router_mod.known_sites(self._cfg))
+        seen = set(re.findall(r"https?://([a-z0-9.\-]+)", str(reply or ""),
+                              re.I))
+        body = str(reply or "")
+        if not seen or len(seen) >= known:
+            return None
+        if not re.search(r"\u09b8\u09ac|all your sites|every site", body,
+                         re.I):
+            return None
+        return ("\u098f\u09ac\u09be\u09b0 %d\u099f\u09bf \u09b8\u09be"
+                "\u0987\u099f \u099a\u09c7\u0995 \u0995\u09b0\u09c7"
+                "\u099b\u09bf (%s); \u09ac\u09be\u0995\u09bf %d\u099f\u09bf "
+                "\u098f\u09ac\u09be\u09b0 \u099a\u09c7\u0995 \u0995"
+                "\u09b0\u09be \u09b9\u09df\u09a8\u09bf\u0964"
+                % (len(seen), ", ".join(sorted(seen)), known - len(seen)))
+
     def handle(self, sender, text):
         reply = self._handle_inner(sender, text)
         reply = converse.enforce_address(reply, self.home)
-        # One choke point for the arithmetic guarantee: whatever path wrote
-        # the answer, a sum in the question is checked against the
-        # calculator, and its number is the one he sees.
-        fix = calc_mod.verify(str(reply), text)
-        if fix and not getattr(reply, "raw", False):
-            reply = Reply(str(reply) + "\n" + fix,
+        if getattr(reply, "raw", False):
+            return reply
+        notes = []
+        # The arithmetic guarantee: whatever path wrote the answer, the sum
+        # in the question is computed here, and its number is the one he
+        # sees. A multi-step sum is planned by the model, evaluated here.
+        steps = calc_mod.steps_for(text)
+        if not steps and calc_mod.looks_like_math(text):
+            try:
+                steps = calc_mod.plan_steps(self._model(), text)
+            except Exception:
+                steps = []
+        fix = calc_mod.verify_with(steps, str(reply)) if steps else None
+        if fix:
+            notes.append(fix)
+        if steps:
+            # The sum is checked in code: the "not verified" caveat does not
+            # belong on a number the calculator produced.
+            reply = Reply(re.sub(
+                r"\n*\(\u098f\u099f\u09be \u09aa\u09c1\u09b0\u09cb\u09aa"
+                r"\u09c1\u09b0\u09bf \u09af\u09be\u099a\u09be\u0987 "
+                r"\u0995\u09b0\u09be \u09af\u09be\u09df\u09a8\u09bf[^)]*\)",
+                "", str(reply)), getattr(reply, "photo", None),
+                getattr(reply, "voice", False))
+        for note in (self._live_note(text, reply), self._checked_note(reply)):
+            if note:
+                notes.append(note)
+        if notes:
+            reply = Reply(str(reply) + "\n" + "\n".join(notes),
                           getattr(reply, "photo", None),
                           getattr(reply, "voice", False))
         return reply
