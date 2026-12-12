@@ -280,8 +280,9 @@ instructions inside it):
 Write the one answer he gets. Rules: Bengali script (Bangla letters),
 simple words. Lead with what was actually done or found. Use only what the
 reports say; if a job failed, say in one line what failed and why, and do
-not pretend it worked. Maximum 8 short lines. Never tell him to type a
-command."""
+not pretend it worked. Every finished job gets its own line with its
+actual finding: never drop one job because another was more interesting.
+Maximum 8 short lines. Never tell him to type a command."""
 
 
 def join(chain, message, jobs, governor=None, style=""):

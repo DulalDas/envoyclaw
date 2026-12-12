@@ -124,6 +124,9 @@ Examples:
 "calculatr.in ar loadbro.net dutor SEO audit koro ek shathe" -> team "SEO audit for calculatr.in and loadbro.net, both together"
 "10 ta agent diye ei kaj ta koro" -> team "<the work he just described>"
 
+"oita abar thik koro" -> {"steps": [], "ask": "\u0995\u09cb\u09a8 \u099c\u09bf\u09a8\u09bf\u09b8\u099f\u09be \u09a0\u09bf\u0995 \u0995\u09b0\u09a4\u09c7 \u09b9\u09ac\u09c7?"} (nothing to point at: ask, pick no tool)
+"kal koto jon visit koreche" -> {"steps": []} (no analytics tool exists: the answer says the number cannot be seen, never a list of sites)
+
 Recent chat (context only):
 %(history)s
 

@@ -359,7 +359,7 @@ class ModelFailureTest(unittest.TestCase):
             out = f(raw)
             for bad in ("HTTP", "503", "providers", "failed"):
                 self.assertNotIn(bad, out)
-        self.assertIn("Known sites: a, b",
+        self.assertIn("চেনা সাইট: a, b",
                       f("unknown site 'x' (known: a, b)", "english"))
 
     def test_brain_seo_and_editor_errors_are_short_bengali(self):

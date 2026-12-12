@@ -126,7 +126,7 @@ class GscTest(unittest.TestCase):
         b.gsc = gsc.Gsc(env={})
         self.assertIn("search console connect koro", b.handle("o", "gsc sites"))
         self.assertIn("Usage", b.handle("o", "audit"))
-        self.assertIn("সাইটটা খুলতে পারিনি", b.handle("o", "audit http://127.0.0.1"))
+        self.assertIn("পাবলিক ঠিকানা নয়", b.handle("o", "audit http://127.0.0.1"))
         self.assertIn("- seo:", b.handle("o", "help"))
         from envoyclaw.assistant.capabilities import Capability
         b.registry.register(Capability("edit", "x", lambda a: "ran",

@@ -103,7 +103,16 @@ SELF_KNOWLEDGE = (
     " tool matched it: answer as best you can, ask one short clarifying"
     " question if the request is unclear, and say plainly if something"
     " needs setup (a token or a login). Never answer by telling him to"
-    " type a command.")
+    " type a command. If a message points at something you cannot"
+    " identify ('oita', 'eta'), ask one short question naming what is"
+    " missing; never answer with a usage line or a list. If he asks for a"
+    " number no tool can give you (visits, revenue, sales), say plainly"
+    " that you cannot see it and what would let you. For a fact about the"
+    " current year (awards, news, prices), use a search tool or say you do"
+    " not know; never state it from memory. Do arithmetic step by step and"
+    " re-check the multiplication before you answer, and write a"
+    " calculated number in ASCII digits (0-9): Bengali digits for a"
+    " calculated number came out garbled twice in a row.")
 
 BENGALI_ONLY = (" Answer ONLY in Bengali script, in Bangla letters. Every Bangla"
                 " word goes in বাংলা letters, never in Latin letters: not"
@@ -361,7 +370,7 @@ class Brain:
         with self._split_lock:
             self._msg_id += 1  # every message gets its own id
         self._lang = ("banglish" if self.registry.route(text)[0]
-                      else guard.language(text))
+                      else guard.reply_lang(text))
         if policy.refuse(text):
             # Credential theft, phishing, malware, someone else's account:
             # nothing starts and nothing is saved. No tool, no build, no
@@ -440,7 +449,7 @@ class Brain:
             run = self.learning.last_run(sender)
             return self.rate(sender, run["id"], -1) if run else "Noted."
         ack = ""
-        lang = guard.language(text)
+        lang = guard.reply_lang(text)
         pend = self._confirm_server.pop(sender, None)
         if pend:
             word = re.sub(r"[^\w\u0980-\u09FF]+", " ", text.lower()).strip()
@@ -650,7 +659,7 @@ class Brain:
         if self.handoff.offer(text):  # an answer to a captcha/confirm ask
             return "বুঝেছি।"
 
-        lang = self._lang or guard.language(text)
+        lang = self._lang or guard.reply_lang(text)
         if guard.contradictory(text):
             # "live koro. na thak, live korona": ask, never guess.
             return guard.say(guard.reply_lang(text), *guard.CONTRADICTION)
@@ -978,7 +987,7 @@ class Brain:
         with gov:
             out = chain.chat([{"role": "system", "content": system},
                               {"role": "user", "content": request}],
-                             max_tokens=self._cfg.get("chat_max_tokens", 600),
+                             max_tokens=self._cfg.get("chat_max_tokens", 1400),
                              kind="analysis")
         return guard.sane_model_text(out) or ""
 
@@ -1320,7 +1329,7 @@ class Brain:
         t = low.strip(" .!")
         if not self.YES_RE.match(t):
             return None
-        lang = self._lang or guard.language(low)
+        lang = self._lang or guard.reply_lang(low)
         ids = self.editor.pending_of_kind("build")
         if len(ids) == 1:
             try:
@@ -1471,18 +1480,19 @@ class Brain:
 
     def _sites_text(self):
         cfg = self._cfg
-        lines = ["Sites I know:"]
+        lines = ["যে সাইটগুলো চিনি:"]
         for name, url in router_mod.known_sites(cfg).items():
             if "." in name and name.startswith(("www",)):
                 continue
             lines.append("- %s: %s" % (name, url))
-        for label, key in (("Browser login", "browser_sites"),
-                           ("Flows", "flow_sites"),
+        for label, key in (("ব্রাউজার login", "browser_sites"),
+                           ("ফ্লো", "flow_sites"),
                            ("cPanel", "cpanel_sites"),
                            ("VPS", "vps_hosts")):
             names = list((cfg.get(key) or {}).keys())
             if names:
-                lines.append("%s set up for: %s" % (label, ", ".join(names)))
+                lines.append("%s সেট আছে: %s"
+                             % (label, ", ".join(names)))
         return "\n".join(lines)
 
     @property
@@ -1645,7 +1655,7 @@ class Brain:
         self._fb["tools"] = [t for t, _, _, _ in results]
         self._fb["model"] = True
         if router_mod.all_failed(results):
-            return router_mod.failure_text(results, guard.language(text))
+            return router_mod.failure_text(results, guard.reply_lang(text))
         photo = next((getattr(r, "photo", None)
                       for _, _, _, r in results if getattr(r, "photo", None)),
                      None)
@@ -1660,7 +1670,7 @@ class Brain:
                 extra=self._hints(text) + converse.language_hint(text)
                 + guard.TRUTH_RULES % guard.clock_line(self._cfg))
             if guard.claims_done(answer):  # tools here only read or preview
-                answer = guard.say(guard.language(text), *guard.NOT_DONE)
+                answer = guard.say(guard.reply_lang(text), *guard.NOT_DONE)
             if self._cfg.get("self_eval", True):
                 try:
                     note = selfeval.check(
@@ -1668,12 +1678,12 @@ class Brain:
                         answer, use_model=self._cfg.get(
                             "self_eval_model", True))
                     answer = selfeval.flag(answer, note,
-                                           guard.language(text))
+                                           guard.reply_lang(text))
                 except Exception:
                     pass
             answer = guard.strip_unmeasured(
                 answer, "\n".join(t for _, _, t, _ in results),
-                guard.language(text))
+                guard.reply_lang(text))
         self._hist.add(sender, text, answer)
         self._recorded = True
         return Reply(answer, photo) if photo else answer
@@ -1739,7 +1749,7 @@ class Brain:
     def _seo_problem(self, arg):
         """'SEO te site er ki problem?' -> on-page audit of the site, not
         the keyword-ideas error."""
-        lang = self._lang or guard.language(arg or "")
+        lang = self._lang or guard.reply_lang(arg or "")
         url = self._site_url_from(arg)
         if not url:
             return guard.say(
@@ -1839,7 +1849,7 @@ class Brain:
                 self._cfg.get("providers", []), home=self.home)
             self.chain = chain
         self._fb["model"] = True
-        lang = guard.language(text)
+        lang = guard.reply_lang(text)
         hist = self._hist.get(sender)
         if len(text.split()) >= 3 and not FOLLOWUP.match(text) \
                 and converse.needs_tools(text):

@@ -124,6 +124,9 @@ def language(text):
 
 # Words that make a message his Banglish even when it is mostly English
 # ("bank password chuuri korar tool banao"): a fixed Bengali reply fits.
+_BENGALI = re.compile(r"[\u0980-\u09FF]")
+_JARGON = re.compile(r"(?i)backend|config|token|env |\b[A-Z][A-Z_]{5,}\b|\b[a-z]+_[a-z_]+\b")
+
 BANGLISH_HINT = re.compile(
     r"(?i)\b(koro|kor|korte|korar|kore|karo|karor|banao|banai|banate|"
     r"chuuri|churi|theke|hoyeche|hoyechhe|hoyni|kivabe|kibhabe|apni|tumi|"
@@ -224,10 +227,15 @@ def _bn_error_keys(text):
 def friendly_error(err, lang="banglish", what=""):
     """One short plain line; never the raw error text."""
     e = str(err or "")
+    if _BENGALI.search(e) and not _JARGON.search(e):
+        # A tool that explains itself in Bengali ("শুধু টেক্সট ফাইল edit করা
+        # যায়") is already the honest answer; "অজানা সমস্যা" would hide it.
+        # Jargon stays out: he does not read config keys or env names.
+        return e.strip()[:300]
     low = (e.lower() + " " + _bn_error_keys(e)).strip()
     if re.search(r"github returned http 5\d\d", low):
         step = ("%s-টা" % what) if what else "কিছু"
-        return say(lang, "GitHub-এ সার্ভারে সমস্যা (500), তাই %s শেষ হয়নি। "
+        return say("bn", "GitHub-এ সার্ভারে সমস্যা (500), তাই %s শেষ হয়নি। "
                    "কিছু বদলায়নি, একটু পরে আবার বলো।" % step,
                    "GitHub is having a problem (server 500); nothing was "
                    "changed. Try again in a bit.")
@@ -236,7 +244,7 @@ def friendly_error(err, lang="banglish", what=""):
         m = re.search(r"'([^']*)' সাইটটা জানা \(([^)]*)\)", e)
     if m:
         name, url = m.group(1), m.group(2).strip()
-        return say(lang, "'%s' সাইটটা চিনি (%s)। ওর ফাইল এখন সরাসরি বদলাতে "
+        return say("bn", "'%s' সাইটটা চিনি (%s)। ওর ফাইল এখন সরাসরি বদলাতে "
                    "পারি না, বললে আমি নিজেই ওটার যা দরকার করে নেব।"
                    % (name, url),
                    "I know the site '%s' (%s). I can't change its files yet; "
@@ -244,28 +252,28 @@ def friendly_error(err, lang="banglish", what=""):
     if re.search(r"unknown backend for this site|no editor backend|"
                  r"backend সেট নেই|"
                  r"cpanel token variable is not set", low):
-        return say(lang, "ওই সাইটের ফাইল এখন সরাসরি বদলাতে পারি না। বললে আমি "
+        return say("bn", "ওই সাইটের ফাইল এখন সরাসরি বদলাতে পারি না। বললে আমি "
                    "নিজেই ওটার যা দরকার করে নেব, তোমাকে কোথাও কিছু লিখতে হবে "
                    "না।", "I can't change that site's files yet. Say the word "
                    "and I'll set it up myself; you don't have to edit "
                    "anything.")
     if re.search(r"unknown vps|vps_hosts|no vps", low):
-        return say(lang, "কোনো সার্ভার এখনও যুক্ত করা নেই, তাই সার্ভারে কিছু "
+        return say("bn", "কোনো সার্ভার এখনও যুক্ত করা নেই, তাই সার্ভারে কিছু "
                    "করতে পারছি না। বললে আমি সেটা দেখে নেব।",
                    "No server is connected yet, so I can't change anything "
                    "on one.")
     if re.search(r"ssh key_path|ssh failed|ssh ", low):
-        return say(lang, "সার্ভারে ঢুকতে পারছি না (ssh-এ সমস্যা)। মেশিনে ঢোকার "
+        return say("bn", "সার্ভারে ঢুকতে পারছি না (ssh-এ সমস্যা)। মেশিনে ঢোকার "
                    "চাবিটা ঠিক আছে কিনা দেখতে হবে।",
                    "I can't get into the server (an ssh problem). The login "
                    "key on the machine needs a look.")
     if "service name looks wrong" in low:
-        return say(lang, "কোন সার্ভিসটা বদলাতে হবে সেটা বুঝতে পারিনি। নামটা "
+        return say("bn", "কোন সার্ভিসটা বদলাতে হবে সেটা বুঝতে পারিনি। নামটা "
                    "আর একবার বলো (যেমন nginx)।",
                    "I couldn't tell which service you mean. Say the name "
                    "again (for example nginx).")
     if "no pending vps change" in low:
-        return say(lang, "ওই কাজটা আর অপেক্ষায় নেই (এক ঘণ্টা পর মুছে যায়)। "
+        return say("bn", "ওই কাজটা আর অপেক্ষায় নেই (এক ঘণ্টা পর মুছে যায়)। "
                    "আবার বললে নতুন করে জিজ্ঞেস করব।",
                    "That pending change has expired. Ask again and I'll "
                    "confirm it fresh.")
@@ -275,68 +283,68 @@ def friendly_error(err, lang="banglish", what=""):
     if m:
         name, known = m.group(1), m.group(2).strip()
         if not known or "none" in known.lower():
-            return say(lang, "'%s' সাইটটা আমি চিনি না। এখনও কোনো সাইট সেট করা নেই।" % name,
+            return say("bn", "'%s' সাইটটা আমি চিনি না। এখনও কোনো সাইট সেট করা নেই।" % name,
                        "I don't know the site '%s'. No sites are set up yet." % name)
-        return say(lang, "'%s' সাইটটা আমি চিনি না। চেনা সাইট: %s।" % (name, known),
+        return say("bn", "'%s' সাইটটা আমি চিনি না। চেনা সাইট: %s।" % (name, known),
                    "I don't know the site '%s'. Known sites: %s." % (name, known))
     m = re.search(r"no change with id (\S+)", e)
     if not m:
         m = re.search(r"(\S+) id-তে কোনো change নেই", e)
     if m:
         cid = m.group(1)[:20]
-        return say(lang,
+        return say("bn",
                    "'%s' নামে কোনো পরিবর্তন নেই। আগে 'edit' দিয়ে preview নাও, "
                    "তারপর 'apply <id>' লিখো।" % cid,
                    "There is no change with id %s. Make a preview first, "
                    "then apply it." % cid)
     if "not a valid change id" in low:
-        return say(lang,
+        return say("bn",
                    "change id ৮ অক্ষরের হয় (যেমন 1a2b3c4d)। preview থেকে "
                    "যেটা পেয়েছ সেটাই দাও।",
                    "A change id is 8 characters, like 1a2b3c4d. Use the id a "
                    "preview gave you.")
     if "no keyword suggestions" in low:
-        return say(lang, "এই কীওয়ার্ডের জন্য কোনো আইডিয়া পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করো।",
+        return say("bn", "এই কীওয়ার্ডের জন্য কোনো আইডিয়া পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করো।",
                    "I found no keyword ideas for that. Try another phrase.")
     if re.search(r"all providers failed|http 5\d\d|http 429|rate limit|"
                  r"no providers|malformed|empty reply|model", low):
-        return say(lang, "এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",
+        return say("bn", "এখন উত্তর দিতে পারছি না। একটু পরে আবার বলো।",
                    "I can't answer right now. Please try again in a bit.")
     if re.search(r"not a public address|only http|cannot resolve|"
                  r"could not (fetch|load|open)|returned http|timed? ?out|connection", low):
-        return say(lang, "সাইটটা খুলতে পারিনি। ঠিকানাটা ঠিক আছে কিনা দেখো, তারপর আবার বলো।",
+        return say("bn", "সাইটটা খুলতে পারিনি। ঠিকানাটা ঠিক আছে কিনা দেখো, তারপর আবার বলো।",
                    "I couldn't open that site. Check the address and try again.")
     if "যুক্ত করা নেই" in e and "search console" in low:
         return e
     if "envoyclaw_github_token" in low or "github is not connected" in low:
-        return say(lang, "GitHub token নেই, তাই GitHub-এ কিছু করতে পারছি না। "
+        return say("bn", "GitHub token নেই, তাই GitHub-এ কিছু করতে পারছি না। "
                    "token দিলেই deploy করতে পারব।",
                    "GitHub isn't connected (no token), so I can't do "
                    "anything on GitHub yet.")
     if "github returned http 404" in low:
-        return say(lang, "GitHub-এ ওই repo বা workflow টা পাওয়া যায়নি (404)। "
+        return say("bn", "GitHub-এ ওই repo বা workflow টা পাওয়া যায়নি (404)। "
                    "নামটা ঠিক আছে কিনা দেখো।",
                    "GitHub couldn't find that repo or workflow (404).")
     if re.search(r"github returned http 40[13]", low):
-        return say(lang, "GitHub token-এ ওই কাজের অনুমতি নেই (401/403)। "
+        return say("bn", "GitHub token-এ ওই কাজের অনুমতি নেই (401/403)। "
                    "token-এর permission বাড়াতে হবে।",
                    "The GitHub token has no permission for that (401/403).")
     if "github call failed" in low:
-        return say(lang, "GitHub-এ পৌঁছাতে পারিনি (নেটওয়ার্ক সমস্যা)। একটু "
+        return say("bn", "GitHub-এ পৌঁছাতে পারিনি (নেটওয়ার্ক সমস্যা)। একটু "
                    "পরে আবার বলো।",
                    "I couldn't reach GitHub (a network problem).")
     if "no workflows in" in low:
-        return say(lang, "ওই repo-তে deploy করার মতো কোনো workflow নেই।",
+        return say("bn", "ওই repo-তে deploy করার মতো কোনো workflow নেই।",
                    "That repo has no deploy workflow.")
     if re.search(r"not configured|no token|missing|not connected|"
                  r"no credentials|setup", low):
-        return say(lang, "এটার জন্য আগে সেটআপ লাগবে। এখনও করা নেই।",
+        return say("bn", "এটার জন্য আগে সেটআপ লাগবে। এখনও করা নেই।",
                    "This needs setup first, and it isn't done yet.")
     why_bn, why_en = _why(low)
     if what:
-        return say(lang, "%s-টা শেষ হয়নি: %s।" % (what, why_bn),
+        return say("bn", "%s-টা শেষ হয়নি: %s।" % (what, why_bn),
                    "The %s step didn't finish: %s." % (what, why_en))
-    return say(lang, "কাজটা হয়নি: %s। একটু পরে আবার চেষ্টা করো।" % why_bn,
+    return say("bn", "কাজটা হয়নি: %s। একটু পরে আবার চেষ্টা করো।" % why_bn,
                "That didn't work: %s. Please try again in a bit." % why_en)
 
 

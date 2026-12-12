@@ -354,7 +354,10 @@ class Editor:
     def propose(self, arg):
         m = re.match(r"(\S+)\s+(\S+)\s*::\s*(.+)$", arg, re.DOTALL)
         if not m:
-            return "ব্যবহার: edit <site> <path> :: <কী বদলাতে হবে>"
+            return ("কোন সাইটের কোন ফাইল, "
+                    "আর কী বদলাবো? উদাহরণ: "
+                    "edit calculatr.in about-us.php :: শেষে "
+                    "একটা লাইন জোগ করো")
         site, path, instruction = m.group(1), m.group(2), m.group(3).strip()
         name, cfg = self._site(site)
         path = safe_path(path)
