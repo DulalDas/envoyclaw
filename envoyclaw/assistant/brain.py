@@ -44,6 +44,7 @@ from . import gsc as gsc_mod
 from . import gscconnect as gscconnect_mod
 from . import browser as browser_mod
 from . import calc as calc_mod
+from . import skillsfolder as skillsfolder_mod
 from . import editor as editor_mod
 from . import github as github_mod
 from . import media as media_mod
@@ -294,6 +295,11 @@ class Brain:
             "monitor", "monitor status | check | briefing | add <url> | "
             "remove <url>: watch my sites, alerts and the morning briefing",
             self._monitor))
+        self.skills = skillsfolder_mod.SkillsFolder(home)
+        self.registry.register(Capability(
+            "skill", "skill list | show <name> | save <name> :: <what to do> "
+            "| delete <name>: keep a repeated job as a reusable instruction",
+            lambda a: self.skills.text(a)))
         self.registry.register(Capability(
             "memory", "memory | memory <topic>: what I remember about you and "
             "your work, and everything I hold", self._memory_view))
