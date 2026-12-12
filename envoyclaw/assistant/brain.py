@@ -43,6 +43,7 @@ from .capabilities import Capability, Registry, Reply
 from . import gsc as gsc_mod
 from . import gscconnect as gscconnect_mod
 from . import browser as browser_mod
+from . import calc as calc_mod
 from . import editor as editor_mod
 from . import github as github_mod
 from . import media as media_mod
@@ -287,6 +288,9 @@ class Brain:
             "sites", "sites: list the sites and servers I know about",
             lambda a: self._sites_text()))
         self.registry.register(Capability(
+            "calc", "calc <expression>: exact arithmetic (percentages, "
+            "totals, per-unit prices, conversions)", calc_mod.capability))
+        self.registry.register(Capability(
             "health", "health <url>: up, speed, SSL expiry, headers, "
             "robots/sitemap, broken links (read-only)",
             lambda a: health_mod.format_rows(
@@ -353,7 +357,16 @@ class Brain:
 
     def handle(self, sender, text):
         reply = self._handle_inner(sender, text)
-        return converse.enforce_address(reply, self.home)
+        reply = converse.enforce_address(reply, self.home)
+        # One choke point for the arithmetic guarantee: whatever path wrote
+        # the answer, a sum in the question is checked against the
+        # calculator, and its number is the one he sees.
+        fix = calc_mod.verify(str(reply), text)
+        if fix and not getattr(reply, "raw", False):
+            reply = Reply(str(reply) + "\n" + fix,
+                          getattr(reply, "photo", None),
+                          getattr(reply, "voice", False))
+        return reply
 
     def _handle_inner(self, sender, text):
         """Return the reply for one inbound owner message, and learn
@@ -974,22 +987,32 @@ class Brain:
         if steps:
             results = router_mod.run_steps(self.registry, steps)
             if results:
+                calc_block = calc_mod.block(request)
                 try:
                     with gov:
-                        return router_mod.synthesize(
+                        answer = router_mod.synthesize(
                             chain, request, results,
-                            extra=converse.language_hint(request))
+                            extra=converse.language_hint(request)
+                            + (("\n\n" + calc_block) if calc_block else ""))
                 except Exception:
-                    return "\n\n".join(t for _, _, t, _ in results)
+                    answer = "\n\n".join(t for _, _, t, _ in results)
+                fix = calc_mod.verify(answer, request)
+                return (answer + "\n" + fix) if fix else answer
+        calc_block = calc_mod.block(request)
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(request)
-                  + guard.TRUTH_RULES % guard.clock_line(self._cfg))
+                  + guard.TRUTH_RULES % guard.clock_line(self._cfg)
+                  + (("\n\n" + calc_block) if calc_block else ""))
         with gov:
             out = chain.chat([{"role": "system", "content": system},
                               {"role": "user", "content": request}],
                              max_tokens=self._cfg.get("chat_max_tokens", 1400),
                              kind="analysis")
-        return guard.sane_model_text(out) or ""
+        text = guard.sane_model_text(out) or ""
+        fix = calc_mod.verify(text, request)
+        if fix:
+            text = (text + "\n" + fix) if text else fix
+        return text
 
     @staticmethod
     def _bare_host(value):
@@ -1081,8 +1104,12 @@ class Brain:
         self._notify("%dটি কাজে ভাগ করেছি, %d জন worker শুরু করছে। %s"
                      % (len(ids), pool.running(), pool.queue.line()))
         rows = self._wait_team(pool, ids)
-        return pool_mod.join(self._model(), request, rows, pool.governor,
-                             style=converse.language_hint(request))
+        calc_block = calc_mod.block(request)
+        answer = pool_mod.join(self._model(), request, rows, pool.governor,
+                               style=converse.language_hint(request)
+                               + (("\n\n" + calc_block) if calc_block else ""))
+        fix = calc_mod.verify(answer, request)
+        return (answer + "\n" + fix) if fix else answer
 
     def _wait_team(self, pool, ids):
         """Progress he can read: the queue line now and then, never a
@@ -1857,10 +1884,12 @@ class Brain:
             # not a second question to answer. Stale answers must not lead
             # the reply ("Na, ami ajke tomar site backup kori nai").
             hist = []
+        calc_block = calc_mod.block(text)
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(text) + self._hints(text)
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
-                  + guard.CHAT_NO_TOOLS)
+                  + guard.CHAT_NO_TOOLS
+                  + (("\n\n" + calc_block) if calc_block else ""))
         messages = [{"role": "system", "content": system}]
         messages += [{"role": r, "content": c} for r, c in hist]
         messages.append({"role": "user", "content": text})
@@ -1873,7 +1902,7 @@ class Brain:
                 kind = (self._answer_kind(text) if attempt == 0
                         else "analysis")
                 out = chain.chat(messages, max_tokens=self._cfg.get(
-                    "chat_max_tokens", 600), kind=kind)
+                    "chat_max_tokens", 1400), kind=kind)
             except ProviderError:
                 break
             reply = guard.sane_model_text(out)
@@ -1888,7 +1917,10 @@ class Brain:
         if reply is None:
             return guard.say(lang, *guard.MODEL_DOWN)
         reply = converse.strip_repeat(reply, hist)
-        reply = guard.strip_unmeasured(reply, "", lang)
+        # The calculator's own lines are measured evidence: a sum worked out
+        # in code must not be labelled "not verified".
+        measured = "; ".join(s["line"] for s in calc_mod.steps_for(text))
+        reply = guard.strip_unmeasured(reply, measured, lang)
         if guard.claims_done(reply):
             reply = guard.say(lang, *guard.NOT_DONE)
         elif guard.invented_numbers(reply):
@@ -1896,6 +1928,10 @@ class Brain:
         if guard.latin_prose(reply):
             # Still Latin after the retry: never send him English.
             reply = bn_mod.ask_in_bengali()
+        fix = calc_mod.verify(reply, text)
+        if fix:
+            # The model's own sum was wrong: the calculator's number wins.
+            reply = reply + "\n" + fix
         self._hist.add(sender, text, reply)
         self._recorded = True
         return reply

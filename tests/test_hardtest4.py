@@ -110,7 +110,7 @@ class StaleAnswerTest(unittest.TestCase):
                             "the evidence", "english")
         self.assertNotIn("Not fully sure", out)
         self.assertNotIn("not supported by the evidence", out)
-        self.assertIn("could not fully check", out)
+        self.assertIn("পুরোপুরি", out)  # the caveat is Bengali for the owner
         bn = selfeval.flag("SEO: title choto.", "unsupported", "bangla")
         self.assertNotIn("Not fully sure", bn)
         self.assertIn("যাচাই করা যায়নি", bn)

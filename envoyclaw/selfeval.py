@@ -111,7 +111,9 @@ def flag(answer, note, lang=None):
             lang = guard.language(answer)
         except Exception:
             lang = "banglish"
-    caveat = CAVEAT["english"] if lang == "english" else CAVEAT["bangla"]
+    # Owner-facing: the caveat is Bengali even when the message was
+    # Romanised Bangla that read as English.
+    caveat = CAVEAT["bangla"]
     if caveat.strip() in (answer or ""):
         return answer
     return answer.rstrip() + caveat
