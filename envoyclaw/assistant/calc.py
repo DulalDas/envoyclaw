@@ -263,3 +263,22 @@ def verify_with(steps, answer):
         return None
     return ("\u0995\u09cb\u09a1\u09c7 \u09b9\u09bf\u09b8\u09be\u09ac \u0995\u09b0\u09b2"
             "\u09c7: " + "; ".join(s["line"] for s in steps) + "\u0964")
+
+
+def unformatted(value, answer):
+    """True when the number is there but without its thousands separator."""
+    a = str(answer or "").translate(BN_DIGITS)
+    plain = fmt(value).replace(",", "")
+    grouped = fmt(value)
+    if grouped == plain:
+        return False
+    return (re.search(r"(?<![\d,.])" + re.escape(plain) + r"(?![\d])", a)
+            is not None and grouped not in a
+            and grouped.translate(BN_DIGITS) not in a)
+
+
+def lines_of(steps):
+    """The calculator's working, in one line for the owner."""
+    if not steps:
+        return ""
+    return "\u09b9\u09bf\u09b8\u09be\u09ac: " + "; ".join(s["line"] for s in steps)

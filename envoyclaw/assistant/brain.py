@@ -372,7 +372,7 @@ class Brain:
         if re.search(r"(?i)weather|brishti|bristi|tapmatra|forecast", t):
             if "research" in tools:
                 return None
-            return ("\u0986\u09ac\u09b9\u09be\u0993\u09df\u09be\u09b0 "
+            return ("REPLACE", "\u0986\u09ac\u09b9\u09be\u0993\u09df\u09be\u09b0 "
                     "\u0996\u09ac\u09b0 \u0995\u09cb\u09a8\u09cb "
                     "\u099f\u09c1\u09b2 \u09a5\u09c7\u0995\u09c7 "
                     "\u0986\u09b8\u09c7\u09a8\u09bf, \u09a4\u09be\u0987 "
@@ -384,7 +384,7 @@ class Brain:
         if re.search(r"(?i)pagespeed|page speed|speed score|score koto", t):
             if "health" in tools:
                 return None
-            return ("\u09b8\u09be\u0987\u099f\u09c7\u09b0 "
+            return ("APPEND", "\u09b8\u09be\u0987\u099f\u09c7\u09b0 "
                     "\u09b8\u09cd\u0995\u09cb\u09b0\u099f\u09be "
                     "\u0986\u09ae\u09bf \u098f\u0987 "
                     "\u0989\u09a4\u09cd\u09a4\u09b0\u09c7 "
@@ -407,8 +407,17 @@ class Brain:
         if "health" not in tools:
             return None
         known = len(router_mod.known_sites(self._cfg))
-        seen = set(re.findall(r"https?://([a-z0-9.\-]+)", str(reply or ""),
-                              re.I))
+        hosts = set(h.lower() for h in
+                    router_mod.known_sites(self._cfg).values())
+        bare = set()
+        for h in hosts:
+            h = re.sub(r"^[a-z]+://", "", h).split("/")[0].lower()
+            bare.add(h.replace("www.", ""))
+        seen = set()
+        for m in re.findall(r"([a-z0-9][a-z0-9.\-]*\.[a-z]{2,10})",
+                            str(reply or ""), re.I):
+            if m.lower().replace("www.", "") in bare:
+                seen.add(m.lower())
         body = str(reply or "")
         if not seen or len(seen) >= known:
             return None
@@ -443,15 +452,35 @@ class Brain:
         if steps:
             # The sum is checked in code: the "not verified" caveat does not
             # belong on a number the calculator produced.
-            reply = Reply(re.sub(
-                r"\n*\(\u098f\u099f\u09be \u09aa\u09c1\u09b0\u09cb\u09aa"
-                r"\u09c1\u09b0\u09bf \u09af\u09be\u099a\u09be\u0987 "
-                r"\u0995\u09b0\u09be \u09af\u09be\u09df\u09a8\u09bf[^)]*\)",
-                "", str(reply)), getattr(reply, "photo", None),
-                getattr(reply, "voice", False))
-        for note in (self._live_note(text, reply), self._checked_note(reply)):
-            if note:
-                notes.append(note)
+            from .. import selfeval as selfeval_mod
+            caveat = selfeval_mod.CAVEAT["bangla"]
+            if caveat in str(reply):
+                reply = Reply(str(reply).replace(caveat, "").rstrip(),
+                              getattr(reply, "photo", None),
+                              getattr(reply, "voice", False))
+            if calc_mod.unformatted(steps[-1]["value"], str(reply)):
+                notes.append(calc_mod.lines_of(steps))
+        live = self._live_note(text, reply)
+        if live:
+            mode, note = live
+            if mode == "REPLACE":
+                # A measured fact with no measurement behind it: the claim
+                # does not appear at all, in any form.
+                reply = Reply(note, None, getattr(reply, "voice", False))
+                return reply
+            notes.append(note)
+        if re.search(r"(?i)search console|\bgsc\b|crawled|not indexed", text or "") \
+                and "gsc" in (self._fb.get("tools") or []):
+            # The warning is the question; an audit is only an offer.
+            first = str(reply).splitlines()[0].strip()
+            if first and "connect" in first.lower() + " " + first:
+                reply = Reply(first + "\n\u0985\u09cd\u09a1\u09bf\u099f "
+                              "\u099a\u09be\u0987\u09b2\u09c7 \u09ac\u09b2\u09cb, "
+                              "\u0995\u09b0\u09c7 \u09a6\u09c7\u09ac\u0964",
+                              None, getattr(reply, "voice", False))
+        note = self._checked_note(reply)
+        if note:
+            notes.append(note)
         if notes:
             reply = Reply(str(reply) + "\n" + "\n".join(notes),
                           getattr(reply, "photo", None),
