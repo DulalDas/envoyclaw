@@ -111,9 +111,19 @@ SELF_KNOWLEDGE = (
     " that you cannot see it and what would let you. For a fact about the"
     " current year (awards, news, prices), use a search tool or say you do"
     " not know; never state it from memory. Do arithmetic step by step and"
+    " a measured number in ASCII digits."
     " re-check the multiplication before you answer, and write a"
     " calculated number in ASCII digits (0-9): Bengali digits for a"
     " calculated number came out garbled twice in a row.")
+
+FORMAT_RULES = (
+    " Shape the answer like a good assistant, not a paragraph. If it is"
+    " steps or options: one short summary line, then a numbered list, one"
+    " step per line, each line starting with a short **bold lead-in** and a"
+    " dash, then the detail in a few words. If it is one fact or a yes/no,"
+    " answer in one or two lines with no list at all. Never pad, never add"
+    " a step that was not asked for, and never invent content to make the"
+    " list look longer. Bold only the lead-in words, never a whole line.")
 
 BENGALI_ONLY = (" Answer ONLY in Bengali script, in Bangla letters. Every Bangla"
                 " word goes in বাংলা letters, never in Latin letters: not"
@@ -436,6 +446,11 @@ class Brain:
         reply = converse.enforce_address(reply, self.home)
         if getattr(reply, "raw", False):
             return reply
+        from ..channels import formatting
+        numbered = formatting.number_lines(str(reply))
+        if numbered != str(reply):
+            reply = Reply(numbered, getattr(reply, "photo", None),
+                          getattr(reply, "voice", False))
         notes = []
         # The arithmetic guarantee: whatever path wrote the answer, the sum
         # in the question is computed here, and its number is the one he
@@ -1121,6 +1136,7 @@ class Brain:
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(request)
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
+                  + FORMAT_RULES
                   + (("\n\n" + calc_block) if calc_block else ""))
         with gov:
             out = chain.chat([{"role": "system", "content": system},
@@ -1783,6 +1799,12 @@ class Brain:
             self._notify(converse.progress_note(slow, text))
         if steps is not None and not steps:
             ask = getattr(steps, "ask", None)
+            if ask and re.search(
+                    r"(?i)[a-z0-9-]+\.(in|net|xyz|online|com|world)\b",
+                    text or "") and len((text or "").split()) >= 4:
+                # He named the site and said what he wants: a clarifying
+                # question here is just noise.
+                ask = None
             if ask and not self._fb.get("no_ask"):
                 known = self.prefs.known_answer(ask)
                 if known:
@@ -2007,7 +2029,7 @@ class Brain:
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(text) + self._hints(text)
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
-                  + guard.CHAT_NO_TOOLS
+                  + guard.CHAT_NO_TOOLS + FORMAT_RULES
                   + (("\n\n" + calc_block) if calc_block else ""))
         messages = [{"role": "system", "content": system}]
         messages += [{"role": r, "content": c} for r, c in hist]

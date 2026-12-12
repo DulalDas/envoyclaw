@@ -173,7 +173,21 @@ class TelegramClient:
                 params["reply_markup"] = {"inline_keyboard": [
                     [{"text": label, "callback_data": data}
                      for label, data in buttons]]}
-            self.call("sendMessage", params)
+            self._send_one(params)
+
+    def _send_one(self, params):
+        """Bold and lists render; a formatting fault never eats the reply."""
+        from . import formatting
+        html_params = dict(params,
+                           text=formatting.to_html(params["text"]),
+                           parse_mode="HTML")
+        try:
+            self.call("sendMessage", html_params)
+            return
+        except TelegramError as e:
+            if "400" not in str(e):
+                raise
+        self.call("sendMessage", params)
 
     def delete_message(self, chat_id, message_id):
         """Best effort: remove a message from the chat (used for pasted
