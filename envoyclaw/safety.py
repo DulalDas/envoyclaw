@@ -25,6 +25,20 @@ BLOCKED = [
     (r"\b(curl|wget)\b[^\n]*\|\s*(bash|sh)\b", "pipe remote script into a shell"),
     (r">\s*/dev/sd[a-z]", "overwrite a disk device"),
     (r"\bmknod\b", "device node creation"),
+    # Things that destroy history or a database rather than a disk: they
+    # were refused on the vps path but a worker command could still run
+    # them.
+    (r"git\s+push\b[^\n]*--force", "force-push (history is lost)"),
+    (r"git\s+push\b[^\n]*\s-f\b", "force-push (history is lost)"),
+    (r"git\s+reset\s+--hard", "reset --hard (uncommitted work is lost)"),
+    (r"git\s+clean\s+-[a-z]*f", "git clean -f (untracked work is lost)"),
+    (r"\bdrop\s+(database|schema|table)\b", "dropping a database object"),
+    (r"\btruncate\s+table\b", "truncating a table"),
+    (r"\bdropdb\b|mysqladmin[^\n]*\bdrop\b", "dropping a database"),
+    (r"\biptables\s+-F\b", "flushing the firewall"),
+    (r"\bufw\s+(disable|reset)\b", "switching the firewall off"),
+    (r"\bchmod\s+(-\w+\s+)*777\s+/(home|var/www|opt)\b",
+     "world-writable live tree"),
 ]
 
 

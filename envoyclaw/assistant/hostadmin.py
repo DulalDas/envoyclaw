@@ -144,6 +144,13 @@ class Vps:
             return "never", "এক লাইনের একটা কমান্ডই দিতে হবে"
         if NEVER.search(c):
             return "never", "এই কমান্ডটা কখনও চালানো হয় না"
+        # One blocklist for the whole bot: the same gate that guards a
+        # worker's command guards a command typed for a server, so
+        # "git push --force" cannot slip through as an ordinary change.
+        from ..safety import check_command
+        ok, why = check_command(c)
+        if not ok:
+            return "never", why
         if READ_ONLY.match(c):
             return "read", ""
         if DESTRUCTIVE.search(c):
@@ -199,7 +206,7 @@ class Vps:
     def _run_or_queue(self, alias, command):
         kind, why = self.check(command)
         if kind == "never":
-            raise AdminError("refused: " + why)
+            raise AdminError("এই কামান্ডটা চালানো হয় না: %s" % why)
         if kind == "read":
             return self._exec(alias, command)
         if kind == "destructive" and not self.backups.fresh(

@@ -44,7 +44,13 @@ DEFAULT_REPO = "https://github.com/DulalDas/envoyclaw.git"
 ALLOWED_PREFIXES = ("envoyclaw/", "tests/", "docs/", "skills/")
 ALLOWED_EXT = (".py", ".md", ".json", ".txt")
 PROTECTED = ("envoyclaw/safety.py", "envoyclaw/assistant/selfbuild.py",
-             "envoyclaw/assistant/editor.py")
+             "envoyclaw/assistant/editor.py",
+             # the blocklist itself and the gates that apply it
+             "envoyclaw/assistant/hostadmin.py",
+             "envoyclaw/assistant/policy.py",
+             "envoyclaw/assistant/guard.py",
+             "envoyclaw/assistant/secretscan.py",
+             "envoyclaw/assistant/skillsfolder.py")
 GATE_TOKENS = ("VOICE_BLOCKED", "NEVER_FROM_LANGUAGE", "check_command",
                "has_pending", "can_rollback", "guard=", "writes=True",
                "is_owner", "enforce_address", "_check_public")

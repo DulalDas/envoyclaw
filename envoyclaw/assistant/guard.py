@@ -125,7 +125,7 @@ def language(text):
 # Words that make a message his Banglish even when it is mostly English
 # ("bank password chuuri korar tool banao"): a fixed Bengali reply fits.
 _BENGALI = re.compile(r"[\u0980-\u09FF]")
-_JARGON = re.compile(r"(?i)backend|config|token|env |\b[A-Z][A-Z_]{5,}\b|\b[a-z]+_[a-z_]+\b")
+_JARGON = re.compile(r"(?i)backend|config|token|env |(?-i:\b[A-Z][A-Z_]{5,}\b)|\b[a-z]+_[a-z_]+\b")
 
 BANGLISH_HINT = re.compile(
     r"(?i)\b(koro|kor|korte|korar|kore|karo|karor|banao|banai|banate|"

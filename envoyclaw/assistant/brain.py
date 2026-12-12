@@ -815,6 +815,36 @@ class Brain:
         self._pending[sender] = run_id
         return ("👎 নোট করলাম। কী চাইছিলে? এক লাইনে বলো, আমি rule বানিয়ে রাখব।")
 
+    def _skill_hint(self, request):
+        """The saved skill that matches this job, as worker instructions."""
+        try:
+            names = self.skills.names()
+        except Exception:
+            return ""
+        if not names:
+            return ""
+        STOP = {"the", "and", "for", "with", "site", "page", "koro", "dao",
+                "hobe", "ache", "ekta", "amar", "tomar", "kemon", "kore"}
+        words = set(re.findall(r"[a-z0-9]{3,}", (request or "").lower())) - STOP
+        picked = []
+        for n in names:
+            s = self.skills.get(n)
+            if s is None:
+                continue
+            name_words = set(re.findall(r"[a-z0-9]{3,}", n.lower())) - STOP
+            skill_words = set(re.findall(
+                r"[a-z0-9]{3,}", (n + " " + (s.description or "")).lower())) - STOP
+            overlap = words & skill_words
+            # Two shared words, at least one of them from the skill's own
+            # name: "site" alone must not pull a skill into every job.
+            if len(overlap) >= 2 and (overlap & name_words):
+                picked.append(s)
+        if not picked:
+            return ""
+        return "\n\n" + "\n\n".join(
+            "Skill to follow (%s):\n%s" % (s.name, s.body[:800])
+            for s in picked[:2])
+
     def _save_correction(self, sender, run_id, wanted):
         run = self.learning.get_run(run_id)
         try:
@@ -1316,6 +1346,8 @@ class Brain:
         targets = self._targets(request)
         jobs = pool_mod.split(self._model(), request, pool.governor,
                               targets=targets if len(targets) >= 2 else None)
+        # A saved skill that matches a job is handed to that worker.
+        jobs = [(title, req + self._skill_hint(req)) for title, req in jobs]
         ids = [pool.queue.add(req, title) for title, req in jobs]
         self._notify("%dটি কাজে ভাগ করেছি, %d জন worker শুরু করছে। %s"
                      % (len(ids), pool.running(), pool.queue.line()))
