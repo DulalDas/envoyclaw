@@ -236,8 +236,13 @@ class Browser:
             if n.lower() == name.lower():
                 name, site = n, s
         if site is None:
-            raise BrowserError("'%s' নামে কোনো সাইট নেই (আছে: %s)" % (
-                name, ", ".join(self.sites) or "none"))
+            if not self.sites:
+                raise BrowserError(
+                    "ব্রাউজার login-এর জন্য এখনো কোনো সাইট সেট করা নেই। "
+                    "একটা সাইটের login তথ্য দরকার; chat-এ password "
+                    "লিখো না, secure link পাঠাব।")
+            raise BrowserError("'%s' নামে কোনো সাইট নেই (আছে: %s)"
+                               % (name, ", ".join(self.sites)))
         user = self.env.get(site.get("user_env", ""), "")
         pw = self.env.get(site.get("pass_env", ""), "")
         if not user or not pw:
