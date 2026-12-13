@@ -56,8 +56,17 @@ def image_prompt(caption):
     return c
 
 
+VISION_RULES = (
+    "\n\nHow to answer: separate what you can actually see from what you"
+    " are inferring. Say what you see first, then put any guess under a"
+    " separate line. Odd-looking letters, colours or spacing may be"
+    " deliberate design: never call styling a defect without saying it"
+    " might be intentional. If the screenshot cannot answer the question,"
+    " say that instead of guessing. Answer in Bengali script.")
+
+
 def describe_image(chain, data, mime, question=""):
-    question = image_prompt(question)
+    question = image_prompt(question) + VISION_RULES
     uri = "data:%s;base64,%s" % (mime or "image/jpeg",
                                  base64.b64encode(data).decode())
     q = question.strip() or ("Describe this image. If it contains text, "

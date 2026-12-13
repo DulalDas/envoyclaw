@@ -44,6 +44,7 @@ from . import gsc as gsc_mod
 from . import gscconnect as gscconnect_mod
 from . import browser as browser_mod
 from . import calc as calc_mod
+from . import sitefacts as sitefacts_mod
 from . import skillsfolder as skillsfolder_mod
 from . import editor as editor_mod
 from . import github as github_mod
@@ -360,7 +361,8 @@ class Brain:
             self.secrets.request))
         self.registry.register(Capability(
             "edit", "site editor PREVIEW: edit <site> <path> :: <change> "
-            "(changes nothing)", lambda a: self.editor.propose(a)))
+            "(changes nothing, shows a picture of the change)",
+            self._edit_preview))
         self.registry.register(Capability(
             "edits", "list site changes and their status",
             lambda a: self.editor.list()))
@@ -746,6 +748,27 @@ class Brain:
             return chain if chain.providers else None
         except Exception:
             return None
+
+    def _edit_preview(self, arg):
+        """A staged change comes back with a picture of the diff."""
+        out = self.editor.propose(arg)
+        text = str(out)
+        if "PREVIEW" not in text:
+            return out
+        try:
+            folder = self.editor.dir
+            recs = [f for f in os.listdir(folder) if f.endswith(".json")]
+            recs.sort(key=lambda f: os.path.getmtime(os.path.join(folder, f)))
+            if not recs:
+                return out
+            with open(os.path.join(folder, recs[-1]), encoding="utf-8") as f:
+                rec = json.load(f)
+            png = editor_mod.render_preview(rec, self.home)
+            if png:
+                return Reply(text, png)
+        except Exception:
+            pass
+        return out
 
     def _memory_view(self, arg):
         """What it holds about him, and he can read it."""
@@ -1233,11 +1256,13 @@ class Brain:
             results = router_mod.run_steps(self.registry, steps)
             if results:
                 calc_block = calc_mod.block(request)
+                site_block = sitefacts_mod.block(request, self.home)
                 try:
                     with gov:
                         answer = router_mod.synthesize(
                             chain, request, results,
                             extra=converse.language_hint(request)
+                            + (("\n\n" + site_block) if site_block else "")
                             + (("\n\n" + calc_block) if calc_block else ""))
                 except Exception:
                     answer = "\n\n".join(t for _, _, t, _ in results)
@@ -2139,10 +2164,12 @@ class Brain:
             # the reply ("Na, ami ajke tomar site backup kori nai").
             hist = []
         calc_block = calc_mod.block(text)
+        site_block = sitefacts_mod.block(text, self.home)
         system = (SYSTEM_PROMPT + SELF_KNOWLEDGE
                   + converse.language_hint(text) + self._hints(text)
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
                   + guard.CHAT_NO_TOOLS + FORMAT_RULES
+                  + (("\n\n" + site_block) if site_block else "")
                   + (("\n\n" + calc_block) if calc_block else ""))
         messages = [{"role": "system", "content": system}]
         messages += [{"role": r, "content": c} for r, c in hist]

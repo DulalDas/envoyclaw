@@ -489,3 +489,51 @@ class Editor:
         if last:
             text += "\n\n\u09b6\u09c7\u09b7 \u0995\u09df\u099f\u09be \u0995\u09be\u099c (log):\n" + "\n".join(last)
         return text
+
+
+def render_preview(rec, home):
+    """A picture of the change: green adds, red removes, real diff lines.
+
+    A minified page reads as noise in a chat bubble; the image is what he
+    can actually judge before saying apply.
+    """
+    import html
+    import subprocess
+    import tempfile
+    diff = make_diff(rec.get("old", ""), rec.get("new", ""), rec.get("path", ""))
+    rows = []
+    for line in diff[:60]:
+        cls = "add" if line.startswith("+") and not line.startswith("+++") \
+            else ("del" if line.startswith("-") and not line.startswith("---")
+                  else ("hunk" if line.startswith("@@") else "ctx"))
+        rows.append('<div class="%s">%s</div>' % (cls, html.escape(line)))
+    page = """<!doctype html><html><head><meta charset="utf-8"><style>
+    body{margin:0;background:#0f1620;color:#e8eef5;font-family:'Noto Sans Mono',
+    'Noto Sans Bengali',monospace;font-size:13px;padding:16px}
+    h1{font-size:15px;margin:0 0 4px;font-family:'Noto Sans Bengali',sans-serif}
+    .sub{color:#8b9bad;font-size:12px;margin-bottom:12px;font-family:'Noto Sans Bengali',sans-serif}
+    div{white-space:pre-wrap;word-break:break-all;padding:1px 6px;border-radius:3px}
+    .add{background:#12351f;color:#b8f0c8}
+    .del{background:#3a1620;color:#f6b8c4}
+    .hunk{color:#8ecdf7;margin-top:8px}
+    .ctx{color:#9aa8b8}
+    </style></head><body>
+    <h1>PREVIEW: %s &rarr; %s</h1>
+    <div class="sub">%s &middot; কিছুই এখনো বদলায়নি; apply করলে তবেই লাইভ হবে</div>
+    %s</body></html>""" % (html.escape(rec.get("site", "")),
+                          html.escape(rec.get("path", "")),
+                          html.escape(rec.get("id", "")), "".join(rows))
+    out = os.path.join(home, "edits", "preview-%s.png" % rec.get("id", "x"))
+    html_path = out.replace(".png", ".html")
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(page)
+    try:
+        subprocess.run(["google-chrome", "--headless=new", "--disable-gpu",
+                        "--no-sandbox", "--hide-scrollbars",
+                        "--force-device-scale-factor=2",
+                        "--window-size=900,700",
+                        "--screenshot=" + out, "file://" + html_path],
+                       capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out if os.path.exists(out) and os.path.getsize(out) > 2000 else None
