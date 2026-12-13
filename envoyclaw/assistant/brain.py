@@ -2217,16 +2217,16 @@ class Brain:
             if reply is not None:
                 break
         if reply is None:
-            return guard.say(lang, *guard.MODEL_DOWN)
+            return guard.say(guard.reply_lang(text), *guard.MODEL_DOWN)
         reply = converse.strip_repeat(reply, hist)
         # The calculator's own lines are measured evidence: a sum worked out
         # in code must not be labelled "not verified".
         measured = "; ".join(s["line"] for s in calc_mod.steps_for(text))
         reply = guard.strip_unmeasured(reply, measured, lang)
         if guard.claims_done(reply):
-            reply = guard.say(lang, *guard.NOT_DONE)
+            reply = guard.say(guard.reply_lang(text), *guard.NOT_DONE)
         elif guard.invented_numbers(reply):
-            reply = guard.say(lang, *guard.NOT_MEASURED)
+            reply = guard.say(guard.reply_lang(text), *guard.NOT_MEASURED)
         if guard.latin_prose(reply):
             # Still Latin after the retry: never send him English.
             reply = bn_mod.ask_in_bengali()

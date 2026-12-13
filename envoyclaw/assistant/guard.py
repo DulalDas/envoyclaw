@@ -131,7 +131,8 @@ BANGLISH_HINT = re.compile(
     r"(?i)\b(koro|kor|korte|korar|kore|karo|karor|banao|banai|banate|"
     r"chuuri|churi|theke|hoyeche|hoyechhe|hoyni|kivabe|kibhabe|apni|tumi|"
     r"amar|tomar|dao|dio|dite|ta|ki|keno|na|ache|nai|kemon|holo|korbo|"
-    r"chai|kothay|kobe|mone|ekta|bhai)\b")
+    r"chai|kothay|kobe|mone|ekta|bhai|koto|bolo|bolbo|dekho|dekhe|"
+    r"esheche|eseche|hoy|hocche|korche|kaj|somossa|thik|bhalo|achi)\b")
 
 
 def reply_lang(text):

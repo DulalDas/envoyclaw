@@ -304,6 +304,13 @@ class ModelFailureTest(unittest.TestCase):
             self.assertNotIn(bad, out)
         self.assertIn("এখন উত্তর দিতে পারছি না", out)
 
+    def test_romanised_bangla_failure_line_is_bengali(self):
+        # "Ota tumi koro" style questions are Bangla, not English: a
+        # failure line must never come back in English for them.
+        b, _, _ = mk(lambda m: "")
+        out = str(b.handle("o", "calculatr.in er average position koto bolo"))
+        self.assertIn("এখন উত্তর দিতে পারছি না", out)
+
     def test_english_failure_line_in_english(self):
         b, _, _ = mk(lambda m: "")
         out = str(b.handle("o", "How are you doing today my friend"))
