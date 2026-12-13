@@ -523,6 +523,22 @@ class Brain:
         note = self._checked_note(reply)
         if note:
             notes.append(note)
+        # A question about something broken on his site must carry his own
+        # rule even when a tool wrote the answer: the pixeladjust ZIP case
+        # answered with browser advice and never mentioned .htaccess.
+        low = str(text or "").lower()
+        broken = any(k in low for k in ("korche na", "hocche na", "hoy na",
+                                        "somossa", "problem", "error",
+                                        "broken", "fail", "vange", "ভাঙ"))
+        if broken:
+            for name, body in sitefacts_mod.named(text, self.home)[:1]:
+                rules = list(body.get("must_not_break") or [])[:1]
+                if not rules:
+                    continue
+                key = rules[0].split()[0].strip(".,;:")
+                if key and key.lower() not in str(reply).lower():
+                    notes.append("%s-\u098f \u09ae\u09a8\u09c7 \u09b0\u09be\u0996\u09cb: %s"
+                                 % (name, rules[0]))
         if notes:
             reply = Reply(str(reply) + "\n" + "\n".join(notes),
                           getattr(reply, "photo", None),
