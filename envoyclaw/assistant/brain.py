@@ -779,9 +779,14 @@ class Brain:
                 return out
             with open(os.path.join(folder, recs[-1]), encoding="utf-8") as f:
                 rec = json.load(f)
-            png = editor_mod.render_preview(rec, self.home)
+            png, why = editor_mod.render_change(rec, self.home)
             if png:
+                if why is None:
+                    text = (text + "\n\nছবিতে উপরে পার্থক্য, নিচে বদলানোর "
+                            "পরের আসল পেজ।")
                 return Reply(text, png)
+            if why:
+                text = text + "\n\n" + why
         except Exception:
             pass
         return out

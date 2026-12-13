@@ -518,8 +518,8 @@ def render_preview(rec, home):
     .hunk{color:#8ecdf7;margin-top:8px}
     .ctx{color:#9aa8b8}
     </style></head><body>
-    <h1>PREVIEW: %s &rarr; %s</h1>
-    <div class="sub">%s &middot; কিছুই এখনো বদলায়নি; apply করলে তবেই লাইভ হবে</div>
+    <h1>পার্থক্যের ছবি (diff): %s &rarr; %s</h1>
+    <div class="sub">এটি কোডের পার্থক্য, পুরো পেজের ছবি নয় &middot; %s &middot; কিছুই এখনো বদলায়নি; apply করলে তবেই লাইভ হবে</div>
     %s</body></html>""" % (html.escape(rec.get("site", "")),
                           html.escape(rec.get("path", "")),
                           html.escape(rec.get("id", "")), "".join(rows))
@@ -527,13 +527,80 @@ def render_preview(rec, home):
     html_path = out.replace(".png", ".html")
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(page)
+    # Size the picture to the diff: a short change should not arrive as a
+    # mostly-empty image.
+    height = min(900, 120 + 22 * max(1, len(rows)))
     try:
         subprocess.run(["google-chrome", "--headless=new", "--disable-gpu",
                         "--no-sandbox", "--hide-scrollbars",
                         "--force-device-scale-factor=2",
-                        "--window-size=900,700",
+                        "--window-size=900,%d" % height,
                         "--screenshot=" + out, "file://" + html_path],
                        capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return out if os.path.exists(out) and os.path.getsize(out) > 2000 else None
+
+
+def render_page(rec, home):
+    """The change as a real page, for files a browser can render unaided.
+
+    PHP cannot be rendered without executing it on the server, so this
+    returns (path, why_not) and never pretends: static HTML only.
+    """
+    import subprocess
+    path = str(rec.get("path") or "")
+    new = str(rec.get("new") or "")
+    if "<?php" in new or "<%" in new:
+        return None, ("ফাইলে PHP আছে; সার্ভারে চালানো ছাড়া আসল পেজ "
+                      "দেখানো সম্ভব নয়, তাই শুধু পার্থক্যটাই দেখাচ্ছি")
+    if not path.lower().endswith((".html", ".htm")):
+        return None, "এই ফাইলটা HTML নয়, তাই আসল পেজ হিসেবে দেখানো যাচ্ছে না"
+    out = os.path.join(home, "edits", "rendered-%s.png" % rec.get("id", "x"))
+    page = out.replace(".png", ".html")
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(new)
+    try:
+        subprocess.run(["google-chrome", "--headless=new", "--disable-gpu",
+                        "--no-sandbox", "--hide-scrollbars",
+                        "--window-size=1100,900",
+                        "--screenshot=" + out, "file://" + page],
+                       capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None, "পেজ রেন্ডার করা গেল না"
+    if os.path.exists(out) and os.path.getsize(out) > 2000:
+        return out, None
+    return None, "পেজ রেন্ডার করা গেল না"
+
+
+def render_change(rec, home):
+    """One picture for the reply: the diff, and the real page under it
+    when the change can be rendered without the server."""
+    import subprocess
+    diff = render_preview(rec, home)
+    page, why = render_page(rec, home)
+    if not page:
+        return diff, why
+    out = os.path.join(home, "edits", "change-%s.png" % rec.get("id", "x"))
+    combo = out.replace(".png", ".html")
+    rows = len(make_diff(rec.get("old", ""), rec.get("new", ""),
+                         rec.get("path", ""))[:60])
+    top = min(900, 120 + 22 * max(1, rows))
+    tall = top + 560
+    with open(combo, "w", encoding="utf-8") as f:
+        f.write('<!doctype html><html><head><meta charset="utf-8">'
+                '<style>body{margin:0;background:#0f1620}'
+                'img{display:block;width:1100px}</style></head><body>'
+                '<img src="file://%s"><img src="file://%s"></body></html>'
+                % (diff, page))
+    try:
+        subprocess.run(["google-chrome", "--headless=new", "--disable-gpu",
+                        "--no-sandbox", "--hide-scrollbars",
+                        "--window-size=1100,%d" % tall,
+                        "--screenshot=" + out, "file://" + combo],
+                       capture_output=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        return diff, None
+    if os.path.exists(out) and os.path.getsize(out) > 3000:
+        return out, None
+    return diff, None
