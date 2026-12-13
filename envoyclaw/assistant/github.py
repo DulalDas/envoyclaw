@@ -158,8 +158,11 @@ class Github:
     def _get_file(self, r, path, ref):
         """(text, blob_sha) or (None, None) when the file does not exist."""
         try:
-            d = self.http("GET", "/repos/%s/contents/%s?ref=%s" % (
-                r, path, ref))
+            # No ref means the default branch: "?ref=None" is a 404.
+            url = "/repos/%s/contents/%s" % (r, path)
+            if ref:
+                url += "?ref=%s" % ref
+            d = self.http("GET", url)
         except GithubError as e:
             if e.code == 404:
                 return None, None
