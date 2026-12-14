@@ -46,6 +46,7 @@ from . import browser as browser_mod
 from . import calc as calc_mod
 from . import sitefacts as sitefacts_mod
 from . import skillsfolder as skillsfolder_mod
+from . import skilllib as skilllib_mod
 from . import editor as editor_mod
 from . import github as github_mod
 from . import media as media_mod
@@ -556,6 +557,10 @@ class Brain:
             self._fb = {"tools": [], "model": False}
             return self.gscconnect.handle_redirect(sender, text)
         self._fb = {"tools": [], "model": False}
+        if skilllib_mod.is_skill_question(text):
+            # "What skills do you have" is a fact about the folder, not a
+            # question for the model: it listed six it did not have.
+            return Reply(skilllib_mod.list_text(self.home))
         self._owner_key = sender
         with self._split_lock:
             self._msg_id += 1  # every message gets its own id
@@ -1284,6 +1289,7 @@ class Brain:
                             chain, request, results,
                             extra=converse.language_hint(request)
                             + (("\n\n" + site_block) if site_block else "")
+                  + (skilllib_mod.block(text, self.home) or "")
                             + (("\n\n" + calc_block) if calc_block else ""))
                 except Exception:
                     answer = "\n\n".join(t for _, _, t, _ in results)
@@ -2191,6 +2197,7 @@ class Brain:
                   + guard.TRUTH_RULES % guard.clock_line(self._cfg)
                   + guard.CHAT_NO_TOOLS + FORMAT_RULES
                   + (("\n\n" + site_block) if site_block else "")
+                  + (skilllib_mod.block(text, self.home) or "")
                   + (("\n\n" + calc_block) if calc_block else ""))
         messages = [{"role": "system", "content": system}]
         messages += [{"role": r, "content": c} for r, c in hist]
