@@ -1289,7 +1289,7 @@ class Brain:
                             chain, request, results,
                             extra=converse.language_hint(request)
                             + (("\n\n" + site_block) if site_block else "")
-                  + (skilllib_mod.block(text, self.home) or "")
+                  + (skilllib_mod.block(request, self.home) or "")
                             + (("\n\n" + calc_block) if calc_block else ""))
                 except Exception:
                     answer = "\n\n".join(t for _, _, t, _ in results)
@@ -2001,7 +2001,8 @@ class Brain:
             answer = router_mod.synthesize(
                 chain, text, results,
                 extra=self._hints(text) + converse.language_hint(text)
-                + guard.TRUTH_RULES % guard.clock_line(self._cfg))
+                + guard.TRUTH_RULES % guard.clock_line(self._cfg)
+                + (skilllib_mod.block(text, self.home) or ""))
             if guard.claims_done(answer):  # tools here only read or preview
                 answer = guard.say(guard.reply_lang(text), *guard.NOT_DONE)
             if self._cfg.get("self_eval", True):
