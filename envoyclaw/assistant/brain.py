@@ -301,7 +301,9 @@ class Brain:
         self.registry.register(Capability(
             "skill", "skill list | show <name> | save <name> :: <what to do> "
             "| delete <name>: keep a repeated job as a reusable instruction",
-            lambda a: self.skills.text(a)))
+            lambda a: (skilllib_mod.list_text(self.home)
+                       if (a or "").strip().lower() in ("", "list")
+                       else self.skills.text(a))))
         self.registry.register(Capability(
             "memory", "memory | memory <topic>: what I remember about you and "
             "your work, and everything I hold", self._memory_view))
