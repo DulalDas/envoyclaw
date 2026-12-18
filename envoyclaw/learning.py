@@ -265,6 +265,31 @@ class LearningStore:
         self.db.commit()
         return cid, rule
 
+    def add_taught_rule(self, rule, checks=""):
+        """Save a rule the owner taught directly ("শিখে রাখো: ...").
+
+        The caller must have run teach.check() first: this only stores.
+        Marked "(taught)" so the list can show where a rule came from.
+        Returns (rule_id, is_new)."""
+        rule = (rule or "").strip()
+        if not rule:
+            raise ValueError("empty rule")
+        for row in self.db.execute(
+                "SELECT id, rule FROM corrections WHERE active=1"):
+            if jaccard(row["rule"], rule) >= 0.8:
+                self.db.execute("UPDATE corrections SET hits=hits+1"
+                                " WHERE id=?", (row["id"],))
+                self.db.commit()
+                return row["id"], False
+        cid = uuid.uuid4().hex[:6]
+        self.db.execute(
+            "INSERT INTO corrections (id, ts, run_id, request, bad_reply,"
+            " wanted, rule) VALUES (?,?,?,?,?,?,?)",
+            (cid, time.time(), None, "(taught)", (checks or "")[:500],
+             rule[:400], rule[:400]))
+        self.db.commit()
+        return cid, True
+
     def rules(self, include_inactive=False):
         q = "SELECT * FROM corrections"
         if not include_inactive:

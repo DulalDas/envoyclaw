@@ -31,6 +31,7 @@ import time
 from .. import autopsy, evalsuite, selfeval, suggest, tuning
 from ..config import load_config
 from ..learn import Learner
+from .. import teach as teachlib
 from ..learning import (LearningStore, UnsafeRule, looks_like_correction,
                         terms as _terms)
 from ..master import Master
@@ -663,6 +664,8 @@ class Brain:
                 return bn_mod.restart_ask(svc)
         if BACKUP_DONE_Q.search(text):
             return self._backup_answer(lang)
+        if teachlib.looks_like_teach(text):
+            return self._teach(text, lang)
         if looks_like_correction(text):
             last = self._previous_run(sender)
             if last is None or self._vague_correction(text):
@@ -896,6 +899,40 @@ class Brain:
             "Skill to follow (%s):\n%s" % (s.name, s.body[:800])
             for s in picked[:2])
 
+    def _teach(self, text, lang):
+        """He said what to learn. The model drafts the rule, code decides
+        whether it may be kept, and it is tested before it goes live."""
+        said = teachlib.payload(text)
+        if not said:
+            return guard.say(lang, "কী শিখবো, এক লাইনে বলো।",
+                             "Tell me in one line what to learn.")
+        chain = self._model_or_none()
+        rule = teachlib.draft(said, chain)
+        ok, why = teachlib.guard(rule, said)
+        if not ok:
+            return guard.say(lang, "এই নিয়মটা রাখিনি: %s" % why,
+                             "I did not keep that rule: %s" % why)
+        results = teachlib.check(rule, said, chain)
+        if not teachlib.passed(results):
+            return guard.say(
+                lang,
+                "নিয়মটা পরীক্ষায় পাস করেনি, তাই রাখিনি:\n%s" %
+                teachlib.format_checks(results),
+                "The rule failed its checks, so I did not keep it:\n%s" %
+                teachlib.format_checks(results))
+        cid, new = self.learning.add_taught_rule(
+            rule, teachlib.format_checks(results))
+        head = "নিয়ম শিখে রাখলাম" if new else "এই নিয়মটা আগেই শেখা ছিল"
+        marks = " ".join("%s%s" % ("✓" if ok else "✗", n)
+                         for n, ok, _ in results)
+        return guard.say(
+            lang,
+            "%s [%s]:\n%s\n\nপরীক্ষা: %s\n\"rules\" দিয়ে দেখবে, "
+            "\"মুছে %d\" দিয়ে মুছবে।" % (
+                head, cid, rule[:200], marks,
+                len(self.learning.rules())),
+            "%s [%s]: %s\nchecks: %s" % (head, cid, rule[:200], marks))
+
     def _save_correction(self, sender, run_id, wanted):
         run = self.learning.get_run(run_id)
         try:
@@ -910,9 +947,17 @@ class Brain:
     def _learning_text(self, low):
         """rules / forget rule <id> / lessons / suite / suite run."""
         if low == "rules":
+            return teachlib.format_rules(self.learning.rules())
+        mnum = re.match(r"(?i)^(?:forget|delete|remove|muche|mucho|"
+                        r"মুছে|মুছো|বাদ দাও)\s+(\d+)$", low.strip())
+        if mnum:
             rules = self.learning.rules()
-            return "\n".join("%s  %s" % (r["id"], r["rule"][:120])
-                             for r in rules) or "এখনও কোনো rule শেখা হয়নি।"
+            hit = teachlib.pick(rules, mnum.group(1))
+            if hit is None:
+                return "ওই নম্বরে কোনো নিয়ম নেই। \"rules\" লিখে দেখো।"
+            ok = self.learning.forget_rule(hit["id"])
+            return ("মুছে দিলাম: %s" % hit["rule"][:90]) if ok \
+                else "মুছতে পারিনি, আবার চেষ্টা করো।"
         if low.startswith("forget rule "):
             ok = self.learning.forget_rule(low.split()[-1])
             return "rule মুছে দিলাম।" if ok else "ওই id-তে কোনো চালু rule নেই।"
